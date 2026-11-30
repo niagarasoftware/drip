@@ -150,6 +150,8 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
                                             source.level = 0.0;
                                             source.topFloatForInletPump = 0.0;
                                             source.bottomFloatForInletPump = 0.0;
+                                          } else if([6, 7].contains(source.sourceType)){
+                                            source.inletPump.clear();
                                           }
                                         });
                                       }
@@ -201,7 +203,7 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
                                   getTankCapacityInput(source),
                                   for(var pumpMode in [1,2])
                                     ...[
-                                      if(pumpMode == 1 && ![4,5].contains(source.sourceType))
+                                      if(pumpMode == 1 && ![4,5,6,7].contains(source.sourceType))
                                         getPumpSelection(source, pumpMode),
                                       if(pumpMode == 2)
                                         getPumpSelection(source, pumpMode),
