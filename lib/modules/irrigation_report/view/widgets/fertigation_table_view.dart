@@ -583,7 +583,7 @@ class _FertigationTableViewState extends State<FertigationTableView> {
 
     for (final card in cards) {
       for (final channel in card.centralChannels) {
-        if (channel.planned != '—' || channel.actual != '—' || _hasSensorQty(channel.actualQty) || _hasSensorQty(channel.sensorQty)) {
+        if (channel.planned != '—' || channel.actual != '—' || _hasSensorQty(channel.plannedQty) || _hasSensorQty(channel.actualQty) || _hasSensorQty(channel.sensorQty)) {
           final int? number = int.tryParse(
             channel.name.replaceAll(RegExp(r'[^0-9]'), ''),
           );
@@ -595,7 +595,7 @@ class _FertigationTableViewState extends State<FertigationTableView> {
       }
 
       for (final channel in card.localChannels) {
-        if (channel.planned != '—' || channel.actual != '—' || _hasSensorQty(channel.actualQty) || _hasSensorQty(channel.sensorQty)) {
+        if (channel.planned != '—' || channel.actual != '—' || _hasSensorQty(channel.plannedQty) || _hasSensorQty(channel.actualQty) || _hasSensorQty(channel.sensorQty)) {
           final int? number = int.tryParse(
             channel.name.replaceAll(RegExp(r'[^0-9]'), ''),
           );
@@ -809,6 +809,7 @@ class _FertigationTableViewState extends State<FertigationTableView> {
             name: 'C-CH$number',
             planned: '—',
             actual: '—',
+            plannedQty: '—',
             actualQty: '—',
             sensorQty: '—',
             isCentral: true,
@@ -821,6 +822,7 @@ class _FertigationTableViewState extends State<FertigationTableView> {
               number.toString() &&
               ((c.planned != '—' && c.planned != '0') ||
                   (c.actual != '—' && c.actual != '0') ||
+                  _hasSensorQty(c.plannedQty) ||
                   _hasSensorQty(c.actualQty) ||
                   _hasSensorQty(c.sensorQty)),
         );
@@ -831,8 +833,12 @@ class _FertigationTableViewState extends State<FertigationTableView> {
             'P:${found.planned}',
             'A:${found.actual}',
           ];
-          if (_hasSensorQty(found.actualQty) && found.actual != found.actualQty) {
-            parts.add('Q:${found.actualQty}');
+          final String displayQty = _hasSensorQty(found.plannedQty)
+              ? found.plannedQty
+              : (_hasSensorQty(found.actualQty) ? found.actualQty : '');
+
+          if (displayQty.isNotEmpty && found.planned != displayQty) {
+            parts.add('Q:$displayQty');
           }
           if (_hasSensorQty(found.sensorQty)) {
             parts.add('SQ:${found.sensorQty}');
@@ -859,6 +865,7 @@ class _FertigationTableViewState extends State<FertigationTableView> {
             name: 'L-CH$number',
             planned: '—',
             actual: '—',
+            plannedQty: '—',
             actualQty: '—',
             sensorQty: '—',
             isCentral: false,
@@ -871,6 +878,7 @@ class _FertigationTableViewState extends State<FertigationTableView> {
               number.toString() &&
               ((c.planned != '—' && c.planned != '0') ||
                   (c.actual != '—' && c.actual != '0') ||
+                  _hasSensorQty(c.plannedQty) ||
                   _hasSensorQty(c.actualQty) ||
                   _hasSensorQty(c.sensorQty)),
         );
@@ -881,8 +889,12 @@ class _FertigationTableViewState extends State<FertigationTableView> {
             'P:${found.planned}',
             'A:${found.actual}',
           ];
-          if (_hasSensorQty(found.actualQty) && found.actual != found.actualQty) {
-            parts.add('Q:${found.actualQty}');
+          final String displayQty = _hasSensorQty(found.plannedQty)
+              ? found.plannedQty
+              : (_hasSensorQty(found.actualQty) ? found.actualQty : '');
+
+          if (displayQty.isNotEmpty && found.planned != displayQty) {
+            parts.add('Q:$displayQty');
           }
           if (_hasSensorQty(found.sensorQty)) {
             parts.add('SQ:${found.sensorQty}');

@@ -680,24 +680,27 @@ class FertigationCardMapper {
       final duration = _partAt(durationActual, ch);
       final quantity = _partAt(quantityActual, ch);
       final sensorQtyPart = _partAt(sensorQtyActual, ch);
+      final plannedQtyPart = _partAt(quantityPlanned, ch);
 
       final hasDuration = _isPositiveValue(duration);
       final hasQuantity = _isPositiveValue(quantity);
       final hasSensorQtyPart = _isValidValue(sensorQtyPart);
+      final hasPlannedQtyPart = _isValidValue(plannedQtyPart);
 
       // Hide channels that did not execute.
-      if (!hasDuration && !hasQuantity && !hasSensorQtyPart) {
+      if (!hasDuration && !hasQuantity && !hasSensorQtyPart && !hasPlannedQtyPart) {
         continue;
       }
 
       final planned = hasDuration
           ? _partAt(durationPlanned, ch)
-          : _partAt(quantityPlanned, ch);
+          : (hasPlannedQtyPart ? plannedQtyPart : _partAt(quantityPlanned, ch));
 
       final actual = hasDuration
           ? duration
           : quantity;
 
+      final plannedQty = hasPlannedQtyPart ? plannedQtyPart : '—';
       final actualQty = hasQuantity ? quantity : '—';
       final sensorQty = hasSensorQtyPart ? sensorQtyPart : '—';
 
@@ -713,6 +716,7 @@ class FertigationCardMapper {
           name: name,
           planned: planned.isEmpty ? '—' : planned,
           actual: actual.isEmpty ? '—' : actual,
+          plannedQty: plannedQty,
           actualQty: actualQty,
           sensorQty: sensorQty,
           isCentral: isCentral,

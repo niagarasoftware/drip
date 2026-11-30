@@ -22,7 +22,12 @@ class FertigationChannelTile extends StatelessWidget {
     final String methodText = isTimeMethod ? 'Time' : 'Qty';
 
     final bool hasSensorQty = _isValidVal(channel.sensorQty);
+    final bool hasPlannedQty = _isValidVal(channel.plannedQty);
     final bool hasActualQty = _isValidVal(channel.actualQty);
+
+    final String displayQty = hasPlannedQty
+        ? channel.plannedQty
+        : (hasActualQty ? channel.actualQty : '');
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
@@ -66,11 +71,11 @@ class FertigationChannelTile extends StatelessWidget {
                   color: Color(0xFF203B3D),
                 ),
               ),
-              if (hasActualQty && channel.actual != channel.actualQty)
+              if (displayQty.isNotEmpty && channel.actual != displayQty)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
-                    'Qty: ${channel.actualQty}',
+                    'Qty: $displayQty',
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
