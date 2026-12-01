@@ -145,30 +145,52 @@ class _SensorHourlyReportPageState
   }
 
   // Leaf wetness value from the device is a level code (0-4), not a %.
-  String _leafWetnessLabel(String raw) {
+  // Levels used for display: 1 = Dry, 2 = Slightly Dry, 3 = Slightly Wet, 4 = Wet.
+  static const List<String> _leafLevelNames = [
+    '',
+    'Dry',
+    'Slightly Dry',
+    'Slightly Wet',
+    'Wet',
+  ];
+
+  static const List<Color> _leafLevelColors = [
+    Colors.transparent,
+    Color(0xFFE6A23C), // Dry - amber
+    Color(0xFFF3D27A), // Slightly Dry - light amber
+    Color(0xFF7CC4E8), // Slightly Wet - light blue
+    Color(0xFF1E78D2), // Wet - blue
+  ];
+
+  int? _leafRawValue(String raw) {
     final String v = raw.trim();
-    if (v.isEmpty || v.toUpperCase() == 'NA') return 'NA';
-    final int? parsedValue = int.tryParse(v) ?? double.tryParse(v)?.round();
-    if (parsedValue == null) return 'NA';
-    final String label;
+    if (v.isEmpty || v.toUpperCase() == 'NA') return null;
+    return int.tryParse(v) ?? double.tryParse(v)?.round();
+  }
+
+  int? _leafLevel(String raw) {
+    final int? parsedValue = _leafRawValue(raw);
+    if (parsedValue == null) return null;
     switch (parsedValue) {
       case 0:
       case 1:
-        label = 'Dry';
-        break;
+        return 1;
       case 2:
-        label = 'Slightly Dry';
-        break;
+        return 2;
       case 3:
-        label = 'Slightly Wet';
-        break;
+        return 3;
       case 4:
-        label = 'Wet';
-        break;
+        return 4;
       default:
-        label = 'Dry';
+        return 1;
     }
-    return '$parsedValue - $label';
+  }
+
+  String _leafWetnessLabel(String raw) {
+    final int? parsedValue = _leafRawValue(raw);
+    final int? level = _leafLevel(raw);
+    if (parsedValue == null || level == null) return 'NA';
+    return '$parsedValue - ${_leafLevelNames[level]}';
   }
 
   String _formatWetMinutes(int? minutes) {
@@ -1184,7 +1206,9 @@ class _SensorHourlyReportPageState
   Widget _buildGraph() {
     if (selectedReportType ==
         ReportType.today) {
-      return _buildTodayLineGraph();
+      return _isLeafWetness
+          ? _buildLeafWetnessTodayGraph()
+          : _buildTodayLineGraph();
     }
 
     return _buildDailyLineGraph();
@@ -1863,10 +1887,261 @@ class _SensorHourlyReportPageState
     );
   }
 
+  // =========================================================
+  // LEAF WETNESS - TODAY GRAPH (Design B)
+  // Step chart over coloured bands: Dry -> Slightly Dry ->
+  // Slightly Wet -> Wet. Higher line = wetter leaf.
+  // =========================================================
+
+  Widget _buildLeafWetnessTodayGraph() {
+    final Map<String, int> wetByHour = _hourlyWetMinutes(hourlyReport);
+
+    // hour -> display level (1..4)
+    final Map<int, int> levelByHour = {};
+    final Map<int, SensorHourReportGsm> itemByHour = {};
+    for (final item in hourlyReport) {
+      final int? h = int.tryParse(item.hour.split(':').first);
+      if (h == null) continue;
+      final int? level = _leafLevel(item.value);
+      if (level == null) continue;
+      levelByHour[h] = level;
+      itemByHour[h] = item;
+    }
+
+    if (levelByHour.isEmpty) {
+      return const Center(child: Text('No graph data available'));
+    }
+
+    final int lastHour = DateUtils.isSameDay(selectedDate, DateTime.now())
+        ? DateTime.now().hour
+        : 23;
+
+    // Each hour is drawn as a flat step from h to h+1.
+    // Missing hours break the line (no fake values).
+    final List<FlSpot> spots = [];
+    for (int h = 0; h <= lastHour; h++) {
+      final int? level = levelByHour[h];
+      if (level == null) continue;
+      spots.add(FlSpot(h.toDouble(), level.toDouble()));
+      final bool nextMissing = h == lastHour || levelByHour[h + 1] == null;
+      if (nextMissing) {
+        spots.add(FlSpot((h + 1).toDouble(), level.toDouble()));
+        spots.add(FlSpot.nullSpot);
+      }
+    }
+    if (spots.isNotEmpty && spots.last.isNull()) {
+      spots.removeLast();
+    }
+
+    bool isRealPoint(FlSpot spot) {
+      if (spot.isNull()) return false;
+      final int h = spot.x.toInt();
+      return spot.x == h.toDouble() && levelByHour[h] == spot.y.toInt();
+    }
+
+    return _graphCard(
+      title: widget.sensorName,
+      subTitle: DateFormat('dd MMM yyyy').format(selectedDate),
+      badge: 'Dry → Wet',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _leafLegend(),
+          const SizedBox(height: 6),
+          const Text(
+            'The line sits in the band the leaf was in. Higher = wetter. '
+                'Tap a point for details.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: LineChart(
+              LineChartData(
+                minX: 0,
+                maxX: (lastHour + 1).toDouble(),
+                minY: 0.5,
+                maxY: 4.5,
+                gridData: const FlGridData(show: false),
+                borderData: _graphBorder(),
+                rangeAnnotations: RangeAnnotations(
+                  horizontalRangeAnnotations: List.generate(4, (i) {
+                    final int level = i + 1;
+                    return HorizontalRangeAnnotation(
+                      y1: level - 0.5,
+                      y2: level + 0.5,
+                      color: _leafLevelColors[level].withOpacity(0.18),
+                    );
+                  }),
+                ),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 92,
+                      interval: 0.5,
+                      getTitlesWidget: (value, meta) {
+                        final int level = value.round();
+                        if ((value - level).abs() > 0.01 ||
+                            level < 1 ||
+                            level > 4) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: _leafLevelColors[level],
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  _leafLevelNames[level],
+                                  style: const TextStyle(fontSize: 11),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  bottomTitles: _leafHourAxis(lastHour + 1),
+                ),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    fitInsideHorizontally: true,
+                    fitInsideVertically: true,
+                    getTooltipItems: (touchedSpots) {
+                      return touchedSpots.map((spot) {
+                        if (!isRealPoint(spot)) return null;
+                        final int h = spot.x.toInt();
+                        final item = itemByHour[h]!;
+                        final String time =
+                        (item.timeStamp != null && item.timeStamp!.isNotEmpty)
+                            ? item.timeStamp!
+                            : '${h.toString().padLeft(2, '0')}:00';
+                        return LineTooltipItem(
+                          '$time\n'
+                              '${_leafWetnessLabel(item.value)}\n'
+                              'Wet: ${_formatWetMinutes(wetByHour[item.hour])}',
+                          const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        );
+                      }).toList();
+                    },
+                  ),
+                ),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    isCurved: false,
+                    isStepLineChart: true,
+                    lineChartStepData: LineChartStepData(
+                      stepDirection: LineChartStepData.stepDirectionForward,
+                    ),
+                    color: const Color(0xFF0F6E56),
+                    barWidth: 3,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      checkToShowDot: (spot, barData) => isRealPoint(spot),
+                      getDotPainter: (spot, percent, barData, index) {
+                        return FlDotCirclePainter(
+                          radius: 4.5,
+                          color: _leafLevelColors[spot.y.toInt()],
+                          strokeWidth: 2,
+                          strokeColor: Colors.white,
+                        );
+                      },
+                    ),
+                    belowBarData: BarAreaData(show: false),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  AxisTitles _leafHourAxis(int lastHour) {
+    return AxisTitles(
+      axisNameWidget: const Text('Hour', style: TextStyle(fontSize: 11)),
+      sideTitles: SideTitles(
+        showTitles: true,
+        reservedSize: 28,
+        interval: 1,
+        getTitlesWidget: (value, meta) {
+          if (value != value.roundToDouble()) {
+            return const SizedBox.shrink();
+          }
+          final int hour = value.toInt();
+          if (hour % 3 != 0 && hour != lastHour) {
+            return const SizedBox.shrink();
+          }
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '${(hour % 24).toString().padLeft(2, '0')}:00',
+              style: const TextStyle(fontSize: 9),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _leafLegend() {
+    return Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      children: List.generate(4, (i) {
+        final int level = i + 1;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: _leafLevelColors[level],
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              _leafLevelNames[level],
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        );
+      }),
+    );
+  }
+
   Widget _graphCard({
     required String title,
     required String subTitle,
     required Widget child,
+    String? badge,
   }) {
     return Padding(
       padding:
@@ -1945,7 +2220,7 @@ class _SensorHourlyReportPageState
                       ),
                     ),
                     child: Text(
-                      _isLeafWetness ? 'HH:MM' : widget.unit,
+                      badge ?? (_isLeafWetness ? 'HH:MM' : widget.unit),
                       style:
                       const TextStyle(
                         color:
