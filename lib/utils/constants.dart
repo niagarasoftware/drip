@@ -69,17 +69,17 @@ class AppConstants {
   static const String pumpNotOFF = "dp_irr_pump_r.png";
 
   static const String frtPumpOFF = "dp_pump.png";
-  static const String frtPumpON = "dp_pump_green.gif";
+  static const String frtPumpON = "dp_pump_green.png";
   static const String frtPumpNotON = "dp_pump_orange.png";
   static const String frtPumpNotOFF = "dp_pump_red.png";
 
   static const String frtValveOFF = "valve_grey_wol.png";
-  static const String frtValveON = "valve_green_wol.gif";
+  static const String frtValveON = "valve_green_wol.png";
   static const String frtValveNotON = "valve_orange_wol.png";
   static const String frtValveNotOFF = "valve_red_wol.png";
 
   static const String frtBoosterOFF = "booster_pump.png";
-  static const String frtBoosterON = "booster_pump_g.gif";
+  static const String frtBoosterON = "booster_pump_g.png";
   static const String frtBoosterNotON = "booster_pump_o.png";
   static const String frtBoosterNotOFF = "booster_pump_r.png";
 
