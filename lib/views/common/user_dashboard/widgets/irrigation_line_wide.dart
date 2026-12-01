@@ -265,7 +265,7 @@ class IrrigationLineWide extends StatelessWidget {
               isMobile: false,
               modelId: modelId,
               pumpPosition: 'First',
-              isNova: false,
+              isNova: isNava,
               isAvailFrtSite:
               (cFertilizerSite.isNotEmpty || lFertilizerSite.isNotEmpty),
             ),
@@ -372,38 +372,32 @@ class IrrigationLineWide extends StatelessWidget {
 
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: Stack(
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: widgets,
-            ),
-            Positioned(
-              left: 3,
-              bottom: 0,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 6,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: Colors.grey,
-                    width: 0.5,
+        child: InkWell(
+          onTap: () => _openFertLivePanel(context),
+          child: Stack(
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: widgets,
+              ),
+              Positioned(
+                left: 3,
+                bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: Colors.grey, width: 0.5),
                   ),
-                ),
-                child: Text(
-                  site.name,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    color: Colors.black,
+                  child: Text(
+                    site.name,
+                    style: const TextStyle(fontSize: 10, color: Colors.black),
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
 
@@ -455,25 +449,29 @@ class IrrigationLineWide extends StatelessWidget {
       );
     }
 
-    return Stack(
-      children: [
-        body,
-        Positioned(
-          left: 3,
-          bottom: 0,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: Colors.grey, width: 0.5),
+    return InkWell(
+      onTap: () => _openFertLivePanel(context),
+      child: Stack(
+        children: [
+          body,
+          Positioned(
+            left: 3,
+            bottom: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: Colors.grey, width: 0.5),
+              ),
+              child: Text(site.name,
+                  style: const TextStyle(fontSize: 10, color: Colors.black)),
             ),
-            child: Text(site.name,
-                style: const TextStyle(fontSize: 10, color: Colors.black)),
           ),
-        ),
-      ],
+        ],
+      ),
     );
+
   }
 
 
@@ -500,6 +498,23 @@ class IrrigationLineWide extends StatelessWidget {
             child: VerticalDivider(width: 0, color: Colors.black12),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openFertLivePanel(BuildContext context) {
+    final customerVM = context.read<CustomerScreenControllerViewModel>();
+
+    showRightSheet(
+      context,
+      ChangeNotifierProvider.value(
+        value: customerVM,
+        child: FertilizerLivePanel(
+          deviceId: deviceId,
+          controllerId: controllerId,
+          customerId: customerId,
+          isWide: true,
+        ),
       ),
     );
   }
