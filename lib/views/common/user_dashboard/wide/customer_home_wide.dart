@@ -408,6 +408,7 @@ class CustomerHomeWide extends StatelessWidget {
             controllerId,
             modelId,
             deviceId,
+            isNova
           ),
         ],
       ),
@@ -423,7 +424,9 @@ class CustomerHomeWide extends StatelessWidget {
   }
 
   Widget buildIrrigationLine(BuildContext context, IrrigationLineModel irrLine,
-      int customerId, int controllerId, int modelId, String deviceId) {
+      int customerId, int controllerId, int modelId, String deviceId, bool isNova) {
+
+
     final inletWaterSources = {
       for (var source in irrLine.inletSources) source.sNo: source
     }.values.toList();
@@ -478,7 +481,7 @@ class CustomerHomeWide extends StatelessWidget {
       containerWidth: MediaQuery.sizeOf(context).width,
       deviceId: deviceId,
       modelId: modelId,
-      isNava: false,
+      isNava: isNova,
     );
   }
 }
