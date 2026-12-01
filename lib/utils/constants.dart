@@ -1017,7 +1017,7 @@ class AppConstants {
   static List<int> smartPlusEcPhModel = [33];
   static List<int> ecModel = [64];
   static List<int> phModel = [65];
-  static List<int> pumpWithValveModelList = [48, 49, 52, 53, 54, 55, ...pumpWithLightModelList, ...singlePhaseShineModel, ...singlePhaseElitePlusModel];
+  static List<int> pumpWithValveModelList = [48, 49, 52, 53, 54, 55, ...pumpWithLightModelList, ...singlePhaseShineModel, ...singlePhaseElitePlusModel, ...threePhaseShineModel, ...threePhaseElitePlusModel];
   static List<int> pumpWithLightModelList = [76,77];
   static List<int> shine2V = [48, 49];
   static List<int> shine4V = [52, 53];
@@ -1025,27 +1025,37 @@ class AppConstants {
   static List<int> ecoGemFlowControlValveModel = [89, 90];
   static List<int> omsGemList = [91];
   static List<int> omsRtuList = [92];
-  static List<int> ecoGemModelList = [56, 57, 58, 59, 60, 61, 62, 63, ...ecoGemFlowControlValveModel, ...singlePhaseEcoGemModel, ...singlePhaseEcoGemPlusModel];
+  static List<int> ecoGemModelList = [56, 57, 58, 59, 60, 61, 62, 63, ...ecoGemFlowControlValveModel, ...singlePhaseEcoGemModel, ...singlePhaseEcoGemPlusModel, ...threePhaseEcoGemModel, ...threePhaseEcoGemPlusModel];
   static List<int> ecoGemPlusModelList = [60, 61, 62, 63];
   static List<int> ecoGemAndPlusModelList = [...ecoGemModelList, ...ecoGemPlusModelList];
   static List<int> gemModelList = [1, 2, 4, 72, 73, 74, 75];
   static List<int> weatherModelList = [13, 14];
   static List<int> weatherGsmModelList = [14];
   static List<int> gsmModelList = [6, 9, 94, 67, 70];
-  static List<int> pumpModelList = [5, 6, 7, ...pumpPlusModelList, ...wlcModelList, ...aquaculturePumpModelList, ...singlePhasePumpModel, ...singlePhasePumpPlusModel];
+  static List<int> pumpModelList = [5, 6, 7, ...pumpPlusModelList, ...wlcModelList, ...aquaculturePumpModelList, ...singlePhasePumpModel, ...singlePhasePumpPlusModel, ...threePhasePumpModel, ...threePhasePumpPlusModel];
   static List<int> singlePhasePumpModel = [66, 67, 68];
   static List<int> singlePhasePumpPlusModel = [69, 70, 71];
   static List<int> singlePhaseShineModel = [96, 97, 98, 99];
   static List<int> singlePhaseElitePlusModel = [100, 101];
+  static List<int> singlePhaseEcoGemModel = [102, 103, 104, 105];
+  static List<int> singlePhaseEcoGemPlusModel = [106, 107, 108, 109];
+
+  static List<int> threePhasePumpModel = [110, 111, 112];
+  static List<int> threePhasePumpPlusModel = [113, 114, 115];
+  static List<int> threePhaseShineModel = [116, 117, 118, 119];
+  static List<int> threePhaseElitePlusModel = [120, 121];
+  static List<int> threePhaseEcoGemModel = [122, 123, 124, 125];
+  static List<int> threePhaseEcoGemPlusModel = [126, 127, 128, 129];
+
   static List<int> shineAndEliteModelList = [
     ...shine2V,
     ...shine4V,
     ...elite10V,
     ...singlePhaseShineModel,
     ...singlePhaseElitePlusModel,
+    ...threePhaseShineModel,
+    ...threePhaseElitePlusModel,
   ];
-  static List<int> singlePhaseEcoGemModel = [102, 103, 104, 105];
-  static List<int> singlePhaseEcoGemPlusModel = [106, 107, 108, 109];
   static List<int> singlePhaseNovaEliteShine = [
     ...singlePhaseShineModel,
     ...singlePhaseElitePlusModel,
