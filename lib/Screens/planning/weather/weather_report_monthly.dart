@@ -144,6 +144,33 @@ class _SensorHourlyReportPageState
     return increments;
   }
 
+  // Leaf wetness value from the device is a level code (0-4), not a %.
+  String _leafWetnessLabel(String raw) {
+    final String v = raw.trim();
+    if (v.isEmpty || v.toUpperCase() == 'NA') return 'NA';
+    final int? parsedValue = int.tryParse(v) ?? double.tryParse(v)?.round();
+    if (parsedValue == null) return 'NA';
+    final String label;
+    switch (parsedValue) {
+      case 0:
+      case 1:
+        label = 'Dry';
+        break;
+      case 2:
+        label = 'Slightly Dry';
+        break;
+      case 3:
+        label = 'Slightly Wet';
+        break;
+      case 4:
+        label = 'Wet';
+        break;
+      default:
+        label = 'Dry';
+    }
+    return '$parsedValue - $label';
+  }
+
   String _formatWetMinutes(int? minutes) {
     if (minutes == null) return 'NA';
     return '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
@@ -856,7 +883,13 @@ class _SensorHourlyReportPageState
 
       final workbook = Excel.createExcel();
       final todaySheet = workbook['Today'];
-      todaySheet.appendRow([
+      todaySheet.appendRow(_isLeafWetness
+          ? [
+        TextCellValue('Hour'),
+        TextCellValue('Leaf Wetness'),
+        TextCellValue('Wet Duration (HH:MM)'),
+      ]
+          : [
         TextCellValue('Hour'),
         TextCellValue('Value (${widget.unit})'),
         TextCellValue('Min (${widget.unit})'),
@@ -883,6 +916,14 @@ class _SensorHourlyReportPageState
           ? _hourlyWetMinutes(hourly)
           : <String, int>{};
       for (final item in hourly) {
+        if (_isLeafWetness) {
+          todaySheet.appendRow([
+            TextCellValue(item.hour),
+            TextCellValue(_leafWetnessLabel(item.value)),
+            TextCellValue(_formatWetMinutes(exportWetByHour[item.hour])),
+          ]);
+          continue;
+        }
         final status = item.errorCode == '255'
             ? 'Normal'
             : item.errorCode.trim().isEmpty || item.errorCode == 'NA'
@@ -890,7 +931,7 @@ class _SensorHourlyReportPageState
             : 'ERR-${item.errorCode}';
         todaySheet.appendRow([
           TextCellValue(item.hour),
-          _isLeafWetness ? TextCellValue(_formatWetMinutes(exportWetByHour[item.hour])) : _excelCell(item.value),
+          _excelCell(item.value),
           _excelCell(item.minValue),
           _excelCell(item.maxValue),
           _excelCell(item.averageValue),
@@ -903,7 +944,7 @@ class _SensorHourlyReportPageState
       final encoded = workbook.encode();
       if (encoded == null) throw StateError('Excel encoding failed');
       final device = widget.deviceSrNo.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-      final timestamp = DateFormat('yyyy-MM-dd_HH:mm:ss').format(now);
+      final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(now);
       final fileName = 'Weather_Report_${device}_$timestamp.xlsx';
       final saveResult = await excelDownloader.saveWeatherExcel(
         Uint8List.fromList(encoded), fileName,
@@ -2068,6 +2109,9 @@ class _SensorHourlyReportPageState
                     size: ColumnSize.L,
                   ),
                   DataColumn2(
+                    label: _TableHeader('Leaf Wetness'),
+                  ),
+                  DataColumn2(
                     label: _TableHeader('Wet Duration (HH:mm)'),
                   ),
                 ]
@@ -2104,6 +2148,9 @@ class _SensorHourlyReportPageState
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
+                          ),
+                          DataCell(
+                            Text(_leafWetnessLabel(item.value)),
                           ),
                           DataCell(
                             Text(_formatWetMinutes(wetByHour[item.hour])),
@@ -2479,4 +2526,3 @@ class _TableHeader
     );
   }
 }
-
