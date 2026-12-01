@@ -109,15 +109,30 @@ class WidgetSetting {
         } else {
           value = List<bool>.filled(noOfPumpLimit, json['value'] == true);
         }
-      } else if (json['value'] is List && singlePhase) {
-        List<bool> boolList = List<bool>.from(json['value']);
-        if (boolList.length >= 3) {
-          value = [boolList[0], false, false];
+      } else if (json['value'] is List) {
+        List<bool> boolList = List<bool>.from(json['value'].map((e) => e == true || e == "1" || e == 1));
+        if (singlePhase) {
+          if (boolList.length >= 3) {
+            value = [boolList[0], false, false];
+          } else if (boolList.isNotEmpty) {
+            value = [boolList[0], false, false];
+          } else {
+            value = [false, false, false];
+          }
         } else {
           value = boolList;
+          // Ensure it has enough items
+          while (value.length < noOfPumpLimit) {
+            value.add(false);
+          }
         }
       } else {
-        value = json['value'];
+        bool parsedBool = (json['value'] == "1" || json['value'] == 1 || json['value'] == "true" || json['value'] == true);
+        if (singlePhase) {
+          value = [parsedBool, false, false];
+        } else {
+          value = List<bool>.filled(noOfPumpLimit, parsedBool);
+        }
       }
     } else {
       switch (json['widgetTypeId']) {

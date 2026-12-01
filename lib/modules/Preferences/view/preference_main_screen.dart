@@ -1027,8 +1027,9 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
                   else if ((AppConstants.levelSetting
                               .contains(settingList[categoryIndex].type) &&
                           isToGem)
-                      ? preferenceProvider
-                          .individualPumpSetting![pumpIndex].controlGem
+                      ? (preferenceProvider.individualPumpSetting != null && pumpIndex < preferenceProvider.individualPumpSetting!.length
+                          ? preferenceProvider.individualPumpSetting![pumpIndex].controlGem
+                          : false)
                       : true)
                     Container(
                       margin: const EdgeInsets.symmetric(
@@ -1153,9 +1154,9 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
                                               pumpIndex: pumpIndex),
                                       conditionToShow: getConditionToShow(
                                         type: settingList[categoryIndex].type,
-                                        serialNumber: settingList[categoryIndex]
+                                        title: settingList[categoryIndex]
                                             .setting[settingIndex]
-                                            .serialNumber,
+                                            .title,
                                         value: settingList[categoryIndex]
                                             .setting[settingIndex]
                                             .value,
@@ -1204,8 +1205,9 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
                   if (!((AppConstants.levelSetting
                               .contains(settingList[categoryIndex].type) &&
                           isToGem)
-                      ? preferenceProvider
-                          .individualPumpSetting![pumpIndex].controlGem
+                      ? (preferenceProvider.individualPumpSetting != null && pumpIndex < preferenceProvider.individualPumpSetting!.length
+                          ? preferenceProvider.individualPumpSetting![pumpIndex].controlGem
+                          : false)
                       : true))
                     const SizedBox(
                       height: 50,
@@ -1571,28 +1573,33 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
     return Column(
       children: [
         if (showTitle)
-          ListTile(
-            leading: Container(
-                decoration: const BoxDecoration(
-                    shape: BoxShape.circle, color: Colors.white
-                    // gradient: linearGradientLeading,
-                    ),
-                child: CircleAvatar(
-                    backgroundColor: cardColor,
-                    child: Icon(otherSettingsIcons[settingIndex],
-                        color: Theme.of(context).primaryColor))),
-            title: Text(
-              settingList[categoryIndex].setting[settingIndex].title,
-              style: Theme.of(context).textTheme.titleMedium!.copyWith(
-                  color: Theme.of(context).primaryColorLight,
-                  fontWeight: FontWeight.bold),
+          Visibility(
+            visible: !settingList[categoryIndex].setting[settingIndex].hidden,
+            child: ListTile(
+              leading: Container(
+                  decoration: const BoxDecoration(
+                      shape: BoxShape.circle, color: Colors.white
+                      // gradient: linearGradientLeading,
+                      ),
+                  child: CircleAvatar(
+                      backgroundColor: cardColor,
+                      child: Icon((settingIndex >= 0 && settingIndex < otherSettingsIcons.length) ? otherSettingsIcons[settingIndex] : Icons.settings,
+                          color: Theme.of(context).primaryColor))),
+              title: Text(
+                settingList[categoryIndex].setting[settingIndex].title,
+                style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                    color: Theme.of(context).primaryColorLight,
+                    fontWeight: FontWeight.bold),
+              ),
             ),
           ),
         if (showPumpList)
-          Column(
-            children: [
-              for (int index = 0;
-                  index <
+          Visibility(
+            visible: !settingList[categoryIndex].setting[settingIndex].hidden,
+            child: Column(
+              children: [
+                for (int index = 0;
+                    index < (preferenceProvider.individualPumpSetting == null ? 0 : 
                       (isToGem
                           ? preferenceProvider.individualPumpSetting!
                               .where((e) =>
@@ -1600,7 +1607,7 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
                                   preferenceProvider
                                       .commonPumpSettings![pumpIndex].deviceId)
                               .length
-                          : preferenceProvider.individualPumpSetting!.length);
+                          : preferenceProvider.individualPumpSetting!.length));
                   index++)
                 SwitchListTile(
                     contentPadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1619,20 +1626,25 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
                         : preferenceProvider
                             .individualPumpSetting![index].name),
                     value: settingList[categoryIndex]
-                        .setting[settingIndex]
-                        .value[index],
+                                .setting[settingIndex]
+                                .value != null && settingList[categoryIndex]
+                                .setting[settingIndex]
+                                .value.length > index
+                        ? settingList[categoryIndex].setting[settingIndex].value[index]
+                        : false,
                     onChanged: (newValue) {
                       setState(() {
-                        settingList[categoryIndex]
-                            .setting[settingIndex]
-                            .value[index] = newValue;
+                        if (settingList[categoryIndex].setting[settingIndex].value != null && settingList[categoryIndex].setting[settingIndex].value.length > index) {
+                          settingList[categoryIndex].setting[settingIndex].value[index] = newValue;
+                        }
                         settingList[categoryIndex]
                             .setting[settingIndex]
                             .isChanged = true;
                         settingList[categoryIndex].changed = true;
                       });
                     }),
-            ],
+              ],
+            ),
           )
       ],
     );
@@ -1649,31 +1661,38 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
   }
 
   Widget _buildIcon(int categoryIndex, int settingIndex, List settingList) {
+    IconData getIconSafe(List<IconData> iconList, int index) {
+      if (index >= 0 && index < iconList.length) {
+        return iconList[index];
+      }
+      return Icons.settings;
+    }
+
     return Icon(
         (AppConstants.otherSetting.contains(settingList[categoryIndex].type))
-            ? otherSettingsIcons[settingIndex]
+            ? getIconSafe(otherSettingsIcons, settingIndex)
             : (AppConstants.voltageSetting
                     .contains(settingList[categoryIndex].type))
-                ? voltageSettingsIcons[settingIndex]
+                ? getIconSafe(voltageSettingsIcons, settingIndex)
                 : (AppConstants.timerSetting
                         .contains(settingList[categoryIndex].type))
-                    ? timerSettingsIcons[settingIndex]
+                    ? getIconSafe(timerSettingsIcons, settingIndex)
                     : (AppConstants.currentSetting
                             .contains(settingList[categoryIndex].type))
-                        ? currentSettingIcons[settingIndex]
+                        ? getIconSafe(currentSettingIcons, settingIndex)
                         : (AppConstants.currentCalibration
                                 .contains(settingList[categoryIndex].type))
-                            ? voltageCalibrationIcons[settingIndex]
+                            ? getIconSafe(voltageCalibrationIcons, settingIndex)
                             : (AppConstants.otherCalibration
                                     .contains(settingList[categoryIndex].type))
-                                ? otherCalibrationIcons[settingIndex]
+                                ? getIconSafe(otherCalibrationIcons, settingIndex)
                                 : AppConstants.levelSetting.contains(
                                         settingList[categoryIndex].type)
-                                    ? levelSettingsIcons[settingIndex]
+                                    ? getIconSafe(levelSettingsIcons, settingIndex)
                                     : [211, 611].contains(
                                             settingList[categoryIndex].type)
                                         ? Icons.numbers
-                                        : additionalSettingsIcons[settingIndex],
+                                        : getIconSafe(additionalSettingsIcons, settingIndex),
         color: Theme.of(context).primaryColor);
   }
 
@@ -1720,8 +1739,12 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
       index = (settingIndex < parts.length) ? settingIndex : 0;
     }
 
+    if (index >= parts.length) {
+      index = parts.length > 0 ? parts.length - 1 : 0;
+    }
+
     // Final return
-    return "Last setting: ${parts[index]}";
+    return parts.isNotEmpty ? "Last setting: ${parts[index]}" : "Last setting: Loading...";
   }
 
   String _secondsToTimeString(int totalSeconds) {
@@ -2007,67 +2030,104 @@ class _PreferenceMainScreenState extends State<PreferenceMainScreen>
   };
 
   bool getConditionToShow(
-      {required int type, required int serialNumber, required value}) {
+      {required int type, required String title, required value}) {
     bool result = true;
     void setCondition(String key) {
-      conditions[key] = value;
+      conditions[key] = (value == true || value == "1");
     }
+
+    final String t = title.toUpperCase().trim();
 
     if (AppConstants.otherSetting.contains(type)) {
-      // if (serialNumber == 1) setCondition('phaseValue');
-      if (serialNumber == 9) setCondition('light');
-      if (serialNumber == 12) setCondition('peakHour');
-      if ([10, 11].contains(serialNumber)) result = conditions['light']!;
-      if ([13, 14].contains(serialNumber)) result = conditions['peakHour']!;
-    } else if (AppConstants.voltageSetting.contains(type)) {
-      if (serialNumber == 1) setCondition('lowVoltage');
-      if (serialNumber == 6) setCondition('highVoltage');
-      if ([2, 3].contains(serialNumber)) result = conditions['lowVoltage']!;
-      if ([4, 5].contains(serialNumber)) {
-        result = conditions['phaseValue']! && conditions['lowVoltage']!;
+      if (t == '2 PHASE') setCondition('phaseValue');
+      if (t == 'LIGHT ON/OFF') setCondition('light');
+      if (t == 'PEAK HOUR ON/OFF') setCondition('peakHour');
+
+      if (t.contains('LIGHT ON TIME') || t.contains('LIGHT OFF TIME')) {
+        result = conditions['light'] ?? false;
       }
-      if ([7, 8].contains(serialNumber)) result = conditions['highVoltage']!;
-      if ([9, 10].contains(serialNumber)) {
-        result = conditions['phaseValue']! && conditions['highVoltage']!;
+      if (t.contains('PEAK HOUR ON TIME') || t.contains('PEAK HOUR OFF TIME')) {
+        result = conditions['peakHour'] ?? false;
+      }
+    } else if (AppConstants.voltageSetting.contains(type)) {
+      if (t == 'LOW VOLTAGE ON/OFF') setCondition('lowVoltage');
+      if (t == 'HIGH VOLTAGE ON/OFF') setCondition('highVoltage');
+
+      if (t.contains('LOW VOLTAGE') && t != 'LOW VOLTAGE ON/OFF') {
+        result = conditions['lowVoltage'] ?? false;
+        if (t.contains('2 PHASE')) {
+          result = result && (conditions['phaseValue'] ?? true);
+        }
+      }
+      if (t.contains('HIGH VOLTAGE') && t != 'HIGH VOLTAGE ON/OFF') {
+        result = conditions['highVoltage'] ?? false;
+        if (t.contains('2 PHASE')) {
+          result = result && (conditions['phaseValue'] ?? true);
+        }
       }
     } else if (AppConstants.timerSetting.contains(type)) {
-      if (serialNumber == 3) setCondition('startingCapacitor');
-      if (serialNumber == 4) result = conditions['startingCapacitor']!;
-      if (serialNumber == 5) setCondition('starterFeedback');
-      if (serialNumber == 6) result = conditions['starterFeedback']!;
-      if (serialNumber == 7) setCondition('maxTime');
-      if (serialNumber == 8) result = conditions['maxTime']!;
-      if (serialNumber == 9) setCondition('cyclicTime');
-      if ([10, 11].contains(serialNumber)) result = conditions['cyclicTime']!;
-      if (serialNumber == 12) setCondition('rtc');
-      if (serialNumber == 13) result = conditions['rtc']!;
+      if (t == 'STARTING CAPACITOR ON/OFF') setCondition('startingCapacitor');
+      if (t.contains('STARTING CAPACITOR') && t != 'STARTING CAPACITOR ON/OFF') {
+        result = conditions['startingCapacitor'] ?? false;
+      }
+
+      if (t == 'STARTER FEEDBACK ON/OFF') setCondition('starterFeedback');
+      if (t.contains('STARTER FEEDBACK') && t != 'STARTER FEEDBACK ON/OFF') {
+        result = conditions['starterFeedback'] ?? false;
+      }
+
+      if (t == 'MAXIMUM RUN TIMER ON/OFF') setCondition('maxTime');
+      if (t.contains('MAXIMUM RUN TIMER') && t != 'MAXIMUM RUN TIMER ON/OFF') {
+        result = conditions['maxTime'] ?? false;
+      }
+
+      if (t == 'CYCLIC TIMER ON/OFF') setCondition('cyclicTime');
+      if (t.contains('CYCLIC') && t != 'CYCLIC TIMER ON/OFF') {
+        result = conditions['cyclicTime'] ?? false;
+      }
+
+      if (t == 'RTC') setCondition('rtc');
+      if (t == 'RTC TIMER' || (t.contains('RTC') && t != 'RTC')) {
+        result = conditions['rtc'] ?? false;
+      }
     } else if (AppConstants.currentSetting.contains(type)) {
-      if (serialNumber == 1) setCondition('dryRun');
-      if (serialNumber == 4) {
-        result = conditions['phaseValue']! && conditions['dryRun']!;
+      if (t == 'DRY RUN SCAN ON/OFF') setCondition('dryRun');
+      if (t == 'DRY RUN RESTART ON/OFF') setCondition('dryRunRestart');
+      if (t == 'DRY RUN OCCURRENCE ON/OFF') setCondition('dryRunOcc');
+
+      if (t.contains('DRY RUN')) {
+        if (t != 'DRY RUN SCAN ON/OFF') {
+          result = conditions['dryRun'] ?? false;
+          if (t == 'DRY RUN RESTART ON/OFF' || (t.contains('RESTART') && t != 'DRY RUN RESTART ON/OFF')) {
+            if (t != 'DRY RUN RESTART ON/OFF') {
+              result = result && (conditions['dryRunRestart'] ?? false);
+            }
+          }
+          if (t == 'DRY RUN OCCURRENCE ON/OFF' || (t.contains('OCCURRENCE') && t != 'DRY RUN OCCURRENCE ON/OFF')) {
+            if (t != 'DRY RUN OCCURRENCE ON/OFF') {
+              result = result && (conditions['dryRunOcc'] ?? false);
+            }
+          }
+          if (t.contains('2 PHASE')) {
+            result = result && (conditions['phaseValue'] ?? true);
+          }
+        }
       }
-      if ([2, 3, 5, 6, 7, 8, 9, 10].contains(serialNumber)) {
-        result = conditions['dryRun']!;
+
+      if (t == 'OVER LOAD ON/OFF') setCondition('overLoad');
+      if (t.contains('OVER LOAD') && t != 'OVER LOAD ON/OFF') {
+        result = conditions['overLoad'] ?? false;
+        if (t.contains('2 PHASE')) {
+          result = result && (conditions['phaseValue'] ?? true);
+        }
       }
-      if (serialNumber == 5) setCondition('dryRunRestart');
-      if (serialNumber == 6) {
-        result = conditions['dryRun']! && conditions['dryRunRestart']!;
-      }
-      if (serialNumber == 7) setCondition('dryRunOcc');
-      if ([8, 9].contains(serialNumber)) {
-        result = conditions['dryRun']! && conditions['dryRunOcc']!;
-      }
-      if (serialNumber == 11) setCondition('overLoad');
-      if (serialNumber == 14) {
-        result = conditions['phaseValue']! && conditions['overLoad']!;
-      }
-      if ([12, 13, 15].contains(serialNumber)) result = conditions['overLoad']!;
     } else if (AppConstants.additionalSetting.contains(type)) {
-      if (serialNumber == 3) setCondition('schedule');
-      if ([4, 5].contains(serialNumber)) result = conditions['schedule']!;
+      if (t == 'SCHEDULE BY DAYS') setCondition('schedule');
+      if (t == 'RUN DAYS' || t == 'SKIP DAYS' || (t.contains('DAYS') && t != 'SCHEDULE BY DAYS')) {
+        result = conditions['schedule'] ?? false;
+      }
     }
 
-    print("result => $result");
     return result;
   }
 
