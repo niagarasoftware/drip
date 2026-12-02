@@ -1,35 +1,63 @@
 import 'package:flutter/material.dart';
+
 import 'pipe_painter.dart';
 
 const double kTileW = 67;
 const double kTileH = 120;
 
 class LineNode {
-  final Widget child;      // device widget with TRANSPARENT image, no pipe in it
-  final int cols;          // how many 67px columns it occupies (fert site > 1)
+  final Widget child;
+  final int cols;
   final PipeSpec spec;
-  const LineNode({required this.child, required this.spec, this.cols = 1});
+  final double height;
+
+  /// true = device is drawn OVER the pipe (inline sensors).
+  final bool overPipe;
+
+  const LineNode({
+    required this.child,
+    required this.spec,
+    this.cols = 1,
+    this.height = kTileH,
+    this.overPipe = false,
+  });
 }
 
 class PipeTile extends StatelessWidget {
   final LineNode node;
   final Animation<double> clock;
-  const PipeTile({super.key, required this.node, required this.clock});
+  final double? rowHeight;
+
+  const PipeTile({
+    super.key,
+    required this.node,
+    required this.clock,
+    this.rowHeight,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final device = Positioned(
+      left: 0,
+      right: 0,
+      top: 0,
+      height: node.height,
+      child: node.child,
+    );
+
+    final pipe = Positioned.fill(
+      child: IgnorePointer(
+        child: RepaintBoundary(
+          child: CustomPaint(painter: PipePainter(node.spec, clock: clock)),
+        ),
+      ),
+    );
+
     return SizedBox(
       width: node.cols * kTileW,
-      height: kTileH,
+      height: rowHeight ?? node.height,
       child: Stack(
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: CustomPaint(painter: PipePainter(node.spec, clock: clock)),
-            ),
-          ),
-          Positioned.fill(child: node.child),
-        ],
+        children: node.overPipe ? [pipe, device] : [device, pipe],
       ),
     );
   }
