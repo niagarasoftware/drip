@@ -1,3 +1,174 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../../StateManagement/mqtt_payload_provider.dart';
+import '../../../models/customer/site_model.dart';
+import '../../../utils/my_function.dart';
+import 'float_switch_popover.dart';
+import 'line_icons.dart';
+
+class SourceColumnWidget extends StatelessWidget {
+  final WaterSourceModel source;
+  final bool isInletSource;
+  final bool isAvailInlet;
+  final int index;
+  final int total;
+  final ValueNotifier<int> popoverUpdateNotifier;
+  final String deviceId;
+  final int customerId;
+  final int controllerId;
+  final int modelId;
+  final bool isMobile;
+  final bool isAvailFrtSite;
+
+  const SourceColumnWidget({
+    super.key,
+    required this.source,
+    required this.isInletSource,
+    required this.isAvailInlet,
+    required this.index,
+    required this.total,
+    required this.popoverUpdateNotifier,
+    required this.deviceId,
+    required this.customerId,
+    required this.controllerId,
+    required this.modelId,
+    required this.isMobile,
+    required this.isAvailFrtSite,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasLevel = source.level.isNotEmpty;
+    final bool hasFloatSwitch = source.floatSwitches.isNotEmpty;
+
+    return SizedBox(
+      width: 70,
+      height: 100,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center, // lines up with the valves
+        children: [
+          SizedBox(
+            width: 70,
+            height: 70,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform:
+                    isMobile ? Matrix4.rotationY(pi) : Matrix4.identity(),
+                    child: hasLevel
+                        ? Consumer<MqttPayloadProvider>(
+                      builder: (_, provider, __) {
+                        final parts = provider
+                            .getSensorUpdatedValve(
+                            source.level[0].sNo.toString())
+                            ?.split(',') ??
+                            [];
+                        final pct = parts.length > 2
+                            ? double.tryParse(parts[2])
+                            : double.tryParse(
+                            source.level.first.value.toString());
+                        return SourceIcon(levelPercent: pct);
+                      },
+                    )
+                        : const SourceIcon(),
+                  ),
+                ),
+                if (hasLevel) ..._buildLevelWidgets(context),
+                if (hasFloatSwitch)
+                  FloatSwitchPopover(
+                    source: source,
+                    popoverUpdateNotifier: popoverUpdateNotifier,
+                    isMobile: false,
+                  ),
+              ],
+            ),
+          ),
+          Text(
+            source.name,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            softWrap: false,
+            style: const TextStyle(fontSize: 10, color: Colors.black54),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildLevelWidgets(BuildContext context) {
+    return [
+      Positioned(
+        top: 55,
+        left: 2,
+        right: 2,
+        child: Consumer<MqttPayloadProvider>(
+          builder: (_, provider, __) {
+            final parts = provider
+                .getSensorUpdatedValve(source.level[0].sNo.toString())
+                ?.split(',') ??
+                [];
+            if (parts.length > 1) source.level.first.value = parts[1];
+            return _buildLevelDisplay(
+                context, parts.isNotEmpty ? source.level.first.value : '');
+          },
+        ),
+      ),
+      Positioned(
+        top: 41,
+        left: 21,
+        right: 21,
+        child: Consumer<MqttPayloadProvider>(
+          builder: (_, provider, __) {
+            final parts = provider
+                .getSensorUpdatedValve(source.level[0].sNo.toString())
+                ?.split(',') ??
+                [];
+            if (parts.length > 2) source.level.first.value = parts[2];
+            return _buildPercentageDisplay(source.level.first.value);
+          },
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildLevelDisplay(BuildContext context, String value) => Container(
+    height: 15,
+    decoration: BoxDecoration(
+      color: Colors.yellow,
+      borderRadius: BorderRadius.circular(2),
+      border: Border.all(color: Colors.grey, width: 0.5),
+    ),
+    child: Center(
+      child: Text(
+        MyFunction().getUnitByParameter(context, 'Level Sensor', value) ?? '',
+        style: const TextStyle(
+            color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold),
+      ),
+    ),
+  );
+
+  Widget _buildPercentageDisplay(String value) => Container(
+    height: 15,
+    decoration: BoxDecoration(
+      color: Colors.yellow,
+      borderRadius: BorderRadius.circular(2),
+      border: Border.all(color: Colors.grey, width: 0.5),
+    ),
+    child: Center(
+      child: Text('$value%',
+          style: const TextStyle(
+              color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold)),
+    ),
+  );
+}
+
+/*
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -150,4 +321,4 @@ class SourceColumnWidget extends StatelessWidget {
       child: Text('$value%', style: const TextStyle(color: Colors.black, fontSize: 9, fontWeight: FontWeight.bold)),
     ),
   );
-}
+}*/
