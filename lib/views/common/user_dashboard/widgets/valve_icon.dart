@@ -253,39 +253,6 @@ class _ValvePainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // ---- block on the right side, centre of the body (3 px corners) ----
-    const tab = Rect.fromLTRB(41.7, 41.75, 47.5, 51.75);
-    canvas.drawRRect(
-      RRect.fromRectAndCorners(
-        tab,
-        topRight: const Radius.circular(3),
-        bottomRight: const Radius.circular(3),
-      ),
-      grad(tab, color),
-    );
-    // outline the top, right and bottom only, so it joins the body seamlessly
-    canvas.drawPath(
-      Path()
-        ..moveTo(42.5, tab.top)
-        ..lineTo(tab.right - 3, tab.top)
-        ..arcToPoint(Offset(tab.right, tab.top + 3),
-            radius: const Radius.circular(3))
-        ..lineTo(tab.right, tab.bottom - 3)
-        ..arcToPoint(Offset(tab.right - 3, tab.bottom),
-            radius: const Radius.circular(3))
-        ..lineTo(42.5, tab.bottom),
-      outline(1),
-    );
-    // light catching the top edge
-    canvas.drawLine(
-      Offset(43, tab.top + 1.1),
-      Offset(tab.right - 3, tab.top + 1.1),
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.45)
-        ..strokeWidth = 0.8
-        ..strokeCap = StrokeCap.round,
-    );
-
     // ---- big threaded ends (the top one joins the pipe drop directly) ----
     void threaded(double top, double bottom, {required bool lipOnTop}) {
       final r = RRect.fromLTRBR(29.2, top, 40.8, bottom, const Radius.circular(1));
