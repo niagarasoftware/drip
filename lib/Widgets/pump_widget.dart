@@ -15,6 +15,7 @@ import '../utils/constants.dart';
 import '../utils/enums.dart';
 import '../utils/formatters.dart';
 import '../utils/snack_bar.dart';
+import '../views/customer/widgets/line_icons.dart';
 
 class PumpWidget extends StatelessWidget {
   final PumpModel pump;
@@ -82,11 +83,13 @@ class PumpWidget extends StatelessWidget {
         }
 
         return Stack(
+          alignment: Alignment.center,
           children: [
             SizedBox(
               width: 70,
               height: 100,
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Builder(
                     builder: (buttonContext) => Tooltip(
@@ -126,10 +129,7 @@ class PumpWidget extends StatelessWidget {
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           backgroundColor: WidgetStateProperty.all(Colors.transparent),
                         ),
-                        child: SizedBox(
-                          height : 70,
-                          child: AppConstants.getAsset(isMobile ? 'mobile pump' : 'pump', pump.status, '', 0),
-                        ),
+                        child: PumpIcon(status: pump.status),
                       ),
                     ),
                   ),
@@ -564,13 +564,13 @@ class AeratorWidget extends StatelessWidget {
         }
 
         return Stack(
+          alignment: Alignment.center,
           children: [
             SizedBox(
               width: 70,
               height: 100,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Builder(
                     builder: (buttonContext) => Tooltip(

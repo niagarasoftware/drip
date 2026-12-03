@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+/// Runs the "water moving" animation and hands it to [builder].
 class PipeClock extends StatefulWidget {
-  final Widget Function(BuildContext, Animation<double>) builder;
+  final Widget Function(BuildContext context, Animation<double> clock) builder;
   const PipeClock({super.key, required this.builder});
 
   @override
@@ -12,7 +13,7 @@ class _PipeClockState extends State<PipeClock>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 800),
+    duration: const Duration(milliseconds: 700),
   )..repeat();
 
   @override
