@@ -107,7 +107,7 @@ FutureOr<void> main() async {
         alert: true,
         badge: true,
         sound: true,
-      );
+      );/////
 
       const initializationSettingsIOS = DarwinInitializationSettings(
         requestAlertPermission: true,
