@@ -111,10 +111,21 @@ class _PumpIconState extends State<PumpIcon>
   }
 }
 
+/// Self-priming pump with pressure gauge (style E):
+/// horizontal motor (status colour) with cooling fins, fan cover and terminal
+/// box; rounded pump head with priming plug and impeller window; outlet stub
+/// up to the top flange (pipe drop joins it) with a pressure gauge; base
+/// plate with feet.
+/// While running: water fills the pump head and flows UP the outlet into the
+/// line, the impeller spins and the gauge needle rises to pressure.
 class _PumpPainter extends CustomPainter {
   final Color color;
   final Animation<double>? spin;
   _PumpPainter(this.color, {this.spin}) : super(repaint: spin);
+
+  static const Color _head = Color(0xFFB4BAC2);
+  static const Color _water = Color(0xFF3B82F6);
+  static const Color _waterDark = Color(0xFF1D4ED8);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -123,21 +134,142 @@ class _PumpPainter extends CustomPainter {
 
     final dark = Color.lerp(color, Colors.black, 0.4)!;
     final light = Color.lerp(color, Colors.white, 0.45)!;
+    final running = spin != null;
+    final t = spin?.value ?? 0;
 
-    // outlet stub + top flange
-    const stub = Rect.fromLTRB(31, 32, 39, 37);
-    canvas.drawRect(stub, _metalGrad(stub));
-    canvas.drawRect(stub, _edge);
+    // ---- outlet stub + top flange ----
+    const stub = Rect.fromLTRB(31, 31, 39, 39.5);
+    if (running) {
+      // water filling the outlet, dashes moving UP from the pump to the line
+      canvas.drawRect(stub, Paint()..color = _water);
+      canvas.save();
+      canvas.clipRect(stub);
+      final dash = Paint()
+        ..color = Colors.white.withValues(alpha: 0.85)
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round;
+      for (double d = 0; d < 15; d += 5) {
+        final y = 41 - ((d + t * 5) % 15);
+        canvas.drawLine(Offset(35, y), Offset(35, y - 2.2), dash);
+      }
+      canvas.restore();
+      canvas.drawRect(
+        stub,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8
+          ..color = _waterDark,
+      );
+    } else {
+      canvas.drawRect(stub, _metalGrad(stub));
+      canvas.drawRect(stub, _edge);
+    }
     _topFlange(canvas);
 
-    // pump head (status colour)
-    final head = RRect.fromLTRBR(22, 36, 48, 46, const Radius.circular(3));
+    // ---- pressure gauge on the outlet ----
+    canvas.drawLine(
+      const Offset(39, 34.5),
+      const Offset(42, 34.5),
+      Paint()
+        ..color = _metalDark
+        ..strokeWidth = 1.2,
+    );
+    const g = Offset(45.5, 34.5);
+    canvas.drawCircle(g, 3.6, Paint()..color = Colors.white);
+    canvas.drawCircle(
+      g,
+      3.6,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..color = _metalDark,
+    );
+    // scale ticks
+    final tick = Paint()
+      ..color = _metalMid
+      ..strokeWidth = 0.35;
+    for (int i = 0; i <= 4; i++) {
+      final a = math.pi * (0.75 + i * 0.375); // 135° .. 405°
+      canvas.drawLine(
+        g + Offset(math.cos(a), math.sin(a)) * 2.5,
+        g + Offset(math.cos(a), math.sin(a)) * 3.1,
+        tick,
+      );
+    }
+    // needle: rests low when off, rises (with a small flutter) when running
+    final needleA = running
+        ? math.pi * 1.75 + math.sin(t * 2 * math.pi) * 0.06
+        : math.pi * 0.75;
+    canvas.drawLine(
+      g,
+      g + Offset(math.cos(needleA), math.sin(needleA)) * 2.7,
+      Paint()
+        ..color = const Color(0xFFDC2626)
+        ..strokeWidth = 0.7
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(g, 0.6, Paint()..color = _metalDark);
+
+    // ---- base plate + feet ----
+    final base = RRect.fromLTRBR(6, 58, 50, 61.5, const Radius.circular(1));
+    canvas.drawRRect(base, Paint()..color = _metalDark);
+    final foot = Paint()..color = const Color(0xFF4B5563);
+    canvas.drawRect(const Rect.fromLTRB(9, 55, 14, 58), foot);
+    canvas.drawRect(const Rect.fromLTRB(19, 55, 24, 58), foot);
+    canvas.drawRect(const Rect.fromLTRB(32, 56, 44, 58), foot);
+
+    // ---- adaptor between motor and pump ----
+    const adaptor = Rect.fromLTRB(26, 42, 30, 53);
+    canvas.drawRect(adaptor, _metalGrad(adaptor));
+    canvas.drawRect(adaptor, _edge);
+
+    // ---- motor (status colour) ----
+    final tbox = RRect.fromLTRBR(13, 36, 21, 40.5, const Radius.circular(1));
+    canvas.drawRRect(tbox, Paint()..color = dark);
+    final motor = RRect.fromLTRBR(6, 40, 27, 55, const Radius.circular(2));
+    canvas.drawRRect(
+      motor,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [light, color, dark],
+          stops: const [0, .45, 1],
+        ).createShader(motor.outerRect),
+    );
+    final fin = Paint()
+      ..color = dark.withValues(alpha: 0.45)
+      ..strokeWidth = 0.6;
+    for (double x = 9; x <= 24.5; x += 2.2) {
+      canvas.drawLine(Offset(x, 40.5), Offset(x, 54.5), fin);
+    }
+    canvas.drawRRect(
+      motor,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.9
+        ..color = dark,
+    );
+    // fan cover (end of the motor) with grille
+    final fan = Rect.fromCenter(center: const Offset(6, 47.5), width: 4.4, height: 15);
+    canvas.drawOval(fan, _metalGrad(fan));
+    canvas.drawOval(fan, _edge);
+    final grille = Paint()
+      ..color = _metalDark
+      ..strokeWidth = 0.5;
+    for (final y in const [43.0, 46.0, 49.0, 52.0]) {
+      final w = (y == 43.0 || y == 52.0) ? 1.0 : 1.6;
+      canvas.drawLine(Offset(6 - w, y), Offset(6 + w, y), grille);
+    }
+
+    // ---- pump head ----
+    final head = RRect.fromLTRBR(28.5, 38, 46.5, 57, const Radius.circular(7));
     canvas.drawRRect(
       head,
       Paint()
-        ..shader = LinearGradient(
-          colors: [light, color, dark],
-          stops: const [0, .5, 1],
+        ..shader = const LinearGradient(
+          colors: [Color(0xFFE5E7EB), _head, _metalMid],
+          stops: [0, .45, 1],
         ).createShader(head.outerRect),
     );
     canvas.drawRRect(
@@ -145,45 +277,46 @@ class _PumpPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1
-        ..color = dark,
+        ..color = _metalDark,
+    );
+    // priming plug
+    canvas.drawRRect(
+      RRect.fromLTRBR(42, 36.5, 45.5, 39, const Radius.circular(0.6)),
+      Paint()..color = _metalDark,
     );
 
-    // motor with cooling fins
-    final motor = RRect.fromLTRBR(24, 46, 46, 63, const Radius.circular(2));
-    canvas.drawRRect(motor, _metalGrad(motor.outerRect));
-    canvas.drawRRect(motor, _edge);
-    final fin = Paint()
-      ..color = _metalDark.withValues(alpha: 0.35)
-      ..strokeWidth = 0.8;
-    for (double x = 26.5; x <= 43.5; x += 2.8) {
-      canvas.drawLine(Offset(x, 48), Offset(x, 61), fin);
+    // impeller window + impeller (spins when running)
+    const c = Offset(37.5, 48);
+    if (running) {
+      // water swirling inside the pump head, feeding the outlet above
+      canvas.drawCircle(c, 5, Paint()..color = _water.withValues(alpha: 0.85));
+      canvas.drawLine(
+        const Offset(35, 43),
+        const Offset(35, 39.5),
+        Paint()
+          ..color = _water
+          ..strokeWidth = 5,
+      );
     }
-
-    // fan cover + blades (spin when running)
-    const c = Offset(35, 54.5);
-    canvas.drawCircle(c, 6.2, Paint()..color = Colors.white);
     canvas.drawCircle(
       c,
-      6.2,
+      5,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = dark,
+        ..strokeWidth = 0.7
+        ..color = _metalMid,
     );
-    final angle = (spin?.value ?? 0) * 2 * math.pi;
+    canvas.drawCircle(c, 3, Paint()..color = _metalDark);
+    final angle = t * 2 * math.pi;
     final blade = Paint()
-      ..color = dark
-      ..strokeWidth = 1.8
+      ..color = Colors.white
+      ..strokeWidth = 1.1
       ..strokeCap = StrokeCap.round;
     for (int i = 0; i < 3; i++) {
       final a = angle + i * 2 * math.pi / 3;
       canvas.drawLine(c, c + Offset(math.cos(a), math.sin(a)) * 4.6, blade);
     }
-    canvas.drawCircle(c, 1.4, Paint()..color = _metalDark);
-
-    // base plate
-    final base = RRect.fromLTRBR(18, 63, 52, 67, const Radius.circular(1.5));
-    canvas.drawRRect(base, Paint()..color = _metalDark);
+    canvas.drawCircle(c, 1, Paint()..color = _metal);
 
     canvas.restore();
   }
