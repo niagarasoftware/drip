@@ -72,8 +72,8 @@ android {
         applicationId "com.niagaraautomations.oroDripirrigation"
         minSdkVersion flutter.minSdkVersion
         targetSdkVersion flutter.targetSdkVersion
-        versionCode 2296
-        versionName "1.9.06"
+        versionCode 2312
+        versionName "1.11.07"
         multiDexEnabled true
     }
 
@@ -95,13 +95,12 @@ android {
         release {
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
+            } else {
+                // Fallback to debug signature so test APKs install without "App not installed"
+                signingConfig signingConfigs.debug
             }
             minifyEnabled false
             shrinkResources false
-        }
-
-        debug {
-            signingConfig signingConfigs.debug
         }
     }
 

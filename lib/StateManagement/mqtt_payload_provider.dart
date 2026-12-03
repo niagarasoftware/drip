@@ -12,11 +12,12 @@ import '../utils/enums.dart';
 
 
 class MqttPayloadProvider with ChangeNotifier {
-   final MQTTConnectionState _appConnectionState = MQTTConnectionState.disconnected;
+   MQTTConnectionState _appConnectionState = MQTTConnectionState.disconnected;
 
   dynamic spa = '';
   String dashBoardPayload = '', schedulePayload = '';
   WeatherModel weatherModelinstance = WeatherModel();
+  String weatherGSMModelinstance = '';
   MapConfigModel mapModelInstance = MapConfigModel();
 
   Map<String, dynamic> pumpControllerPayload = {};
@@ -109,6 +110,9 @@ class MqttPayloadProvider with ChangeNotifier {
   List<String> lineLiveMessage = [];
   List<String> alarmDL = [];
 
+  final Map<String, DeviceLiveState> _deviceLiveStateMap = {};
+  Map<String, DeviceLiveState> get deviceLiveStateMap => _deviceLiveStateMap;
+
    String? _programPreview;
    String? _sequencePreview;
    List<String> _novaVoltage =[];
@@ -123,10 +127,12 @@ class MqttPayloadProvider with ChangeNotifier {
    final Map<String, String> _valveOnOffStatusMap = {};
    final Map<String, String> _lightOnOffStatusMap = {};
    final Map<String, String> _fanOnOffStatusMap = {};
+   final Map<String, String> _foggerOnOffStatusMap = {};
    final Map<String, String> _gateOnOffStatusMap = {};
    final Map<String, String> _sensorValueMap = {};
    final Map<String, String> _boosterPumpOnOffStatusMap = {};
    final Map<String, String> _agitatorOnOffStatusMap = {};
+   final Map<String, String> _tankValveOnOffStatusMap = {};
 
    final Map<String, FertilizerSiteLiveModel> _fertilizerSiteMap = {};
    final Map<String, FertilizerChannelLiveModel> _fertilizerChannelMap = {};
@@ -200,6 +206,12 @@ class MqttPayloadProvider with ChangeNotifier {
    bool get isClassicConnected {
      return _connectedDeviceClassic != null &&
          _connectedDeviceClassic!.connectionState == BlueConnectionState.connected;
+   }
+
+   void updateAppConnectionState(MQTTConnectionState state) {
+     if (_appConnectionState == state) return;
+     _appConnectionState = state;
+     notifyListeners();
    }
 
 
@@ -624,6 +636,7 @@ class MqttPayloadProvider with ChangeNotifier {
     selectedProgram = 0;
     // pumpControllerData = null;
     lastUpdate = DateTime.now();
+    _tankValveOnOffStatusMap.clear();
     notifyListeners();
   }
 
@@ -688,7 +701,7 @@ class MqttPayloadProvider with ChangeNotifier {
 
       try {
         Map<String, dynamic> data = _receivedPayload.isNotEmpty? jsonDecode(_receivedPayload) : {};
-         debugPrint('_receivedPayload------>:$_receivedPayload');
+          debugPrint('_receivedPayload------>:$_receivedPayload');
 
         if (data.containsKey('cD') && data.containsKey('cT')) {
           liveDateAndTime = '${data['cD'] ?? "--"} ${data['cT'] ?? "--"}';
@@ -757,8 +770,10 @@ class MqttPayloadProvider with ChangeNotifier {
           updateFertilizerSitePayloads(data['cM']['2402'].split(";"), data['cM']['2407'].split(";"));
 
           updateValveStatus(data['cM']['2402'].split(";"));
+          updateTankValveStatus(data['cM']['2402'].split(";"));
           updateLightStatus(data['cM']['2402'].split(";"));
           updateFanStatus(data['cM']['2402'].split(";"));
+          updateFoggerStatus(data['cM']['2402'].split(";"));
           updateSensorValue(data['cM']['2403'].split(";"));
           updateBoosterPumpStatus(data['cM']['2402'].split(";"));
           updateAgitatorStatus(data['cM']['2402'].split(";"));
@@ -797,12 +812,16 @@ class MqttPayloadProvider with ChangeNotifier {
             updateAlarm([]);
           }
 
+          _saveCurrentDeviceState(activeDeviceId);
         }
         else if(data.containsKey('3600') && data['3600'] != null && data['3600'].isNotEmpty){
           schedulePayload = _receivedPayload;
         }
         else if(data.containsKey('5100') && data['5100'] != null && data['5100'].isNotEmpty){
           weatherModelinstance = WeatherModel.fromJson(data);
+        }
+        else if((data.containsKey('7900') && data['7900'] != null && data['7900'].isNotEmpty) || data['mC'] == '7900'){
+          weatherGSMModelinstance = _receivedPayload;
         }
         else if(data['mC'] != null && data["mC"].contains("VIEW")) {
           cCList = {...cCList, data['cC']}.toList();
@@ -1021,6 +1040,25 @@ class MqttPayloadProvider with ChangeNotifier {
      }
    }
 
+   void updateTankValveStatus(List<String> tankValvePayload) {
+     for (final entry in tankValvePayload) {
+       if (!entry.startsWith('48.')) continue;
+
+       final parts = entry.split(',');
+       if (parts.isEmpty || parts[0].isEmpty) continue;
+
+       final raw = parts[0].trim();                    // e.g. "48.01"
+       _tankValveOnOffStatusMap[raw] = entry;
+
+       // Also store a 3-decimal padded key: "48.01" → "48.010"
+       if (raw.contains('.')) {
+         final seg = raw.split('.');
+         final padded = '${seg[0]}.${seg[1].padRight(3, '0')}';
+         _tankValveOnOffStatusMap[padded] = entry;
+       }
+     }
+   }
+
    void updateGateStatus(List<String> gateOnOffPayload) {
      for (final entry in gateOnOffPayload) {
        if (!entry.startsWith('43.')) continue;
@@ -1050,6 +1088,17 @@ class MqttPayloadProvider with ChangeNotifier {
        _fanOnOffStatusMap[sNo] = entry;
      }
    }
+
+   void updateFoggerStatus(List<String> foggerOnOffPayload) {
+     for (final entry in foggerOnOffPayload) {
+       if (!entry.startsWith('16.')) continue;
+       final parts = entry.split(',');
+       if (parts.isEmpty || parts[0].isEmpty) continue;
+       final sNo = parts[0];
+       _foggerOnOffStatusMap[sNo] = entry;
+     }
+   }
+
 
    void updateSensorValue(List<String> sensorValuePayload) {
      for (final entry in sensorValuePayload) {
@@ -1149,10 +1198,12 @@ class MqttPayloadProvider with ChangeNotifier {
    String? getValveOnOffStatus(String sNo) => _valveOnOffStatusMap[sNo];
    String? getLightOnOffStatus(String sNo) => _lightOnOffStatusMap[sNo];
    String? getFanOnOffStatus(String sNo) => _fanOnOffStatusMap[sNo];
+   String? getFoggerOnOffStatus(String sNo) => _foggerOnOffStatusMap[sNo];
    String? getGateOnOffStatus(String sNo) => _gateOnOffStatusMap[sNo];
    String? getSensorUpdatedValve(String sNo) => _sensorValueMap[sNo];
    String? getBoosterPumpOnOffStatus(String sNo) => _boosterPumpOnOffStatusMap[sNo];
    String? getAgitatorOnOffStatus(String sNo) => _agitatorOnOffStatusMap[sNo];
+   String? getTankValveOnOffStatus(String sNo) => _tankValveOnOffStatusMap[sNo];
 
    Map<String, FertilizerSiteLiveModel> get fertilizerSiteMap => _fertilizerSiteMap;
    Map<String, FertilizerChannelLiveModel> get fertilizerChannelMap => _fertilizerChannelMap;
@@ -1164,4 +1215,127 @@ class MqttPayloadProvider with ChangeNotifier {
   String get receivedDashboardPayload => dashBoardPayload;
   String get receivedSchedulePayload => schedulePayload;
   MQTTConnectionState get getAppConnectionState => _appConnectionState;
+
+  // logic added for the site issue that cause payload update to different site
+
+
+   void _saveCurrentDeviceState(String devId) {
+    if (devId.isEmpty) return;
+    _deviceLiveStateMap[devId] = DeviceLiveState(
+      deviceId: devId,
+      liveDateAndTime: liveDateAndTime,
+      wifiStrength: wifiStrength,
+      powerSupply: powerSupply,
+      nodeLiveMessage: List.from(nodeLiveMessage),
+      outputOnOffPayload: List.from(outputOnOffPayload),
+      currentSchedule: List.from(currentSchedule),
+      nextSchedule: List.from(nextSchedule),
+      scheduledProgramPayload: List.from(scheduledProgramPayload),
+      conditionPayload: List.from(conditionPayload),
+      lineLiveMessage: List.from(lineLiveMessage),
+      alarmDL: List.from(alarmDL),
+      fertilizerSiteMap: Map.from(_fertilizerSiteMap),
+      fertilizerChannelMap: Map.from(_fertilizerChannelMap),
+    );
+  }
+
+  List<String> getCurrentScheduleForDevice(String? deviceId) {
+    if (deviceId == null || deviceId.isEmpty || !_deviceLiveStateMap.containsKey(deviceId)) {
+      return currentSchedule;
+    }
+    return _deviceLiveStateMap[deviceId]?.currentSchedule ?? currentSchedule;
+  }
+
+  List<String> getNextScheduleForDevice(String? deviceId) {
+    if (deviceId == null || deviceId.isEmpty || !_deviceLiveStateMap.containsKey(deviceId)) {
+      return nextSchedule;
+    }
+    return _deviceLiveStateMap[deviceId]?.nextSchedule ?? nextSchedule;
+  }
+
+  List<String> getLineLiveMessageForDevice(String? deviceId) {
+    if (deviceId == null || deviceId.isEmpty || !_deviceLiveStateMap.containsKey(deviceId)) {
+      return lineLiveMessage;
+    }
+    return _deviceLiveStateMap[deviceId]?.lineLiveMessage ?? lineLiveMessage;
+  }
+
+  List<String> getScheduledProgramPayloadForDevice(String? deviceId) {
+    if (deviceId == null || deviceId.isEmpty || !_deviceLiveStateMap.containsKey(deviceId)) {
+      return scheduledProgramPayload;
+    }
+    return _deviceLiveStateMap[deviceId]?.scheduledProgramPayload ?? scheduledProgramPayload;
+  }
+
+  List<String> getConditionPayloadForDevice(String? deviceId) {
+    if (deviceId == null || deviceId.isEmpty || !_deviceLiveStateMap.containsKey(deviceId)) {
+      return conditionPayload;
+    }
+    return _deviceLiveStateMap[deviceId]?.conditionPayload ?? conditionPayload;
+  }
+
+  DeviceLiveState getDeviceLiveState(String? deviceId) {
+    if (deviceId != null && deviceId.isNotEmpty && _deviceLiveStateMap.containsKey(deviceId)) {
+      return _deviceLiveStateMap[deviceId]!;
+    }
+    return DeviceLiveState(
+      deviceId: activeDeviceId,
+      liveDateAndTime: liveDateAndTime,
+      wifiStrength: wifiStrength,
+      powerSupply: powerSupply,
+      nodeLiveMessage: nodeLiveMessage,
+      outputOnOffPayload: outputOnOffPayload,
+      currentSchedule: currentSchedule,
+      nextSchedule: nextSchedule,
+      scheduledProgramPayload: scheduledProgramPayload,
+      conditionPayload: conditionPayload,
+      lineLiveMessage: lineLiveMessage,
+      alarmDL: alarmDL,
+      fertilizerSiteMap: _fertilizerSiteMap,
+      fertilizerChannelMap: _fertilizerChannelMap,
+    );
+  }
+}
+
+class DeviceLiveState {
+  final String deviceId;
+  String liveDateAndTime;
+  int wifiStrength;
+  int powerSupply;
+  List<String> nodeLiveMessage;
+  List<String> outputOnOffPayload;
+  List<String> currentSchedule;
+  List<String> nextSchedule;
+  List<String> scheduledProgramPayload;
+  List<String> conditionPayload;
+  List<String> lineLiveMessage;
+  List<String> alarmDL;
+  Map<String, FertilizerSiteLiveModel> fertilizerSiteMap;
+  Map<String, FertilizerChannelLiveModel> fertilizerChannelMap;
+
+  DeviceLiveState({
+    required this.deviceId,
+    this.liveDateAndTime = '',
+    this.wifiStrength = 0,
+    this.powerSupply = 0,
+    List<String>? nodeLiveMessage,
+    List<String>? outputOnOffPayload,
+    List<String>? currentSchedule,
+    List<String>? nextSchedule,
+    List<String>? scheduledProgramPayload,
+    List<String>? conditionPayload,
+    List<String>? lineLiveMessage,
+    List<String>? alarmDL,
+    Map<String, FertilizerSiteLiveModel>? fertilizerSiteMap,
+    Map<String, FertilizerChannelLiveModel>? fertilizerChannelMap,
+  })  : nodeLiveMessage = nodeLiveMessage ?? [],
+        outputOnOffPayload = outputOnOffPayload ?? [],
+        currentSchedule = currentSchedule ?? [],
+        nextSchedule = nextSchedule ?? [],
+        scheduledProgramPayload = scheduledProgramPayload ?? [],
+        conditionPayload = conditionPayload ?? [],
+        lineLiveMessage = lineLiveMessage ?? [],
+        alarmDL = alarmDL ?? [],
+        fertilizerSiteMap = fertilizerSiteMap ?? {},
+        fertilizerChannelMap = fertilizerChannelMap ?? {};
 }

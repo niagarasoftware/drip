@@ -43,11 +43,12 @@ dependencies:
   geocoding: ^4.0.0
   permission_handler: ^12.0.0+1
   responsive_grid: ^2.4.4
-  font_awesome_flutter: ^10.8.0
+  font_awesome_flutter: ^11.0.0
   tuple: ^2.0.2
   label_marker: ^1.0.1
   widget_to_marker: ^1.0.6
   google_maps_flutter: ^2.12.1
+  maps_toolkit: ^3.1.0
   shared_preferences: ^2.5.3
   connectivity_plus: ^6.1.4
   webview_flutter: ^4.11.0
@@ -57,7 +58,7 @@ dependencies:
   path_provider: ^2.1.5
   url_launcher: ^6.3.1
   flutter_launcher_icons: ^0.14.3
-  qr_code_scanner_plus: ^2.0.10+1
+
   vibration: ^3.1.3
   lottie: ^3.3.0
   flutter_local_notifications: ^19.2.1
@@ -66,7 +67,7 @@ dependencies:
   scoped_model: ^2.0.0
   flutter_bluetooth_serial_plus: ^0.5.1
   crypto: ^3.0.6
-#  image_picker: ^1.2.2
+  #  image_picker: ^1.2.2
   animated_text_kit: ^4.2.3
   flutter_native_splash: ^2.4.0
   drop_down_search_field: ^1.1.3
@@ -84,10 +85,17 @@ dependencies:
   flutter_image_compress: ^2.4.0
   image_picker: ^1.2.2
   http_parser: ^4.1.2
+  google_mlkit_image_labeling: ^0.14.2
   dartssh2: ^3.3.0
-  fl_chart: ^1.2.0
   better_download_saver: ^0.0.1
+  fl_chart: ^1.2.0
   easy_pdf_viewer: ^1.0.8
+  pdf: ^3.12.0
+  pdfrx: ^2.4.5
+  web: ^1.0.0
+  file_saver: ^0.4.0
+  web_socket_channel: ^3.0.3
+  wifi_iot: ^0.3.19+3
 #  audioplayers: ^6.5.0
 #  record: ^6.0.0
 
@@ -96,6 +104,8 @@ dev_dependencies:
     sdk: flutter
   flutter_lints: ^3.0.0
   flutter_flavorizr: ^2.2.3
+
+
 
 flutter:
   uses-material-design: true
@@ -178,3 +188,8 @@ flavorizr:
         name: "Agritel"
       android:
         applicationId: "com.niagaraautomations.Agritel"
+
+
+dependency_overrides:
+  mqtt_client: 10.5.1
+  web: 1.0.0

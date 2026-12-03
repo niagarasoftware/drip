@@ -91,7 +91,7 @@ enum PumpReasonCode {
   motorOffUpperTankFull1(2, 'Motor off due to upper tank full'),
   motorOffLowVoltage(3, 'Motor off due to low voltage'),
   motorOffHighVoltage(4, 'Motor off due to high voltage'),
-  motorOffVoltageSPP(5, 'Motor off due to voltage SPP'),
+  motorOffVoltageSPP(5, 'Motor off due to Spp/unbalanced voltage'),
   motorOffReversePhase(6, 'Motor off due to reverse phase'),
   motorOffStarterTrip(7, 'Motor off due to starter trip'),
   motorOffDryRun(8, 'Motor off due to dry run'),
@@ -130,7 +130,12 @@ enum PumpReasonCode {
   tankCableDisconnected(39,'Motor off due to tank cable disconnected'),
   sumpFloatFailed(40,'Motor off due to sump float failed'),
   tankFloatFailed(41,'Motor off due to tank float failed'),
-  motorOffCyclicTimeCompleted(42, 'Motor off due to cycle completed');
+  motorOffCyclicTimeCompleted(42, 'Motor off due to cycle completed'),
+  motorOffDryRunOccurrence(49, 'Motor off due to dry run occurrence'),
+  motorOffLowPressure(50, 'Motor off due to low pressure'),
+  motorOffHighPressure(51, 'Motor off due to high pressure'),
+  motorOffLeakageCurrent(52, 'Motor off due to Leakage current sensed'),
+  motorOffMainPowerSupplyOff(53, 'Motor stopped because the main power supply is off.');
 
   final int code;
   final String content;

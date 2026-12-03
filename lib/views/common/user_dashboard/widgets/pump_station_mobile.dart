@@ -11,6 +11,7 @@ import '../../../customer/widgets/booster_widget.dart';
 import '../../../customer/widgets/channel_widget.dart';
 import '../../../customer/widgets/filter_builder.dart';
 import '../../../customer/widgets/source_column_widget.dart';
+import 'fert_tank_system_widget.dart';
 import 'fertilizer_live_panel.dart';
 
 class PumpStationMobile extends StatelessWidget {
@@ -62,6 +63,10 @@ class PumpStationMobile extends StatelessWidget {
         ? _buildFertilizer(context, cFertilizerSite, isNova).cast<Widget>()
         : <Widget>[];
 
+    final fertilizerItemsLocal = lFertilizerSite.isNotEmpty
+        ? _buildFertilizer(context, lFertilizerSite, isNova).cast<Widget>()
+        : <Widget>[];
+
     const double itemWidth = 70;
     const double itemHeight = 90;
 
@@ -94,7 +99,7 @@ class PumpStationMobile extends StatelessWidget {
             if (cFertilizerSite.isNotEmpty)
               SizedBox(
                 width: double.infinity,
-                height: 125,
+                height: cFertilizerSite.any((s) => s.hasTankSystem) ? null : 125,
                 child: SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   physics: const AlwaysScrollableScrollPhysics(),
@@ -122,6 +127,44 @@ class PumpStationMobile extends StatelessWidget {
                           spacing: 0,
                           runSpacing: 0,
                           children: fertilizerItemsCentral,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            if (lFertilizerSite.isNotEmpty)
+              SizedBox(
+                width: double.infinity,
+                height: lFertilizerSite.any((s) => s.hasTankSystem) ? null : 125,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: IntrinsicWidth(
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: InkWell(
+                        onTap: () {
+                          final customerVM = context.read<CustomerScreenControllerViewModel>();
+                          showRightSheet(
+                            context,
+                            ChangeNotifierProvider.value(
+                              value: customerVM,
+                              child: FertilizerLivePanel(
+                                deviceId: deviceId,
+                                controllerId: controllerId,
+                                customerId: customerId,
+                                isWide: false,
+                              ),
+                            ),
+                          );
+                        },
+                        child: Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 0,
+                          runSpacing: 0,
+                          children: fertilizerItemsLocal,
                         ),
                       ),
                     ),
@@ -232,38 +275,6 @@ class PumpStationMobile extends StatelessWidget {
       }
     }
 
-
-    /*for (int index = 0; index < waterSources.length; index++) {
-      final source = waterSources[index];
-      gridItems.add(SourceColumnWidget(
-        source: source,
-        isInletSource: isInlet,
-        isAvailInlet: isAvailInlet,
-        index: index,
-        total: waterSources.length,
-        popoverUpdateNotifier: popoverUpdateNotifier,
-        deviceId: deviceId,
-        customerId: customerId,
-        controllerId: controllerId,
-        modelId: modelId,
-        isMobile: true,
-        isAvailFrtSite: (cFertilizerSite.isNotEmpty || lFertilizerSite.isNotEmpty),
-      ));
-
-      gridItems.addAll(source.outletPump.map((pump) => PumpWidget(
-        pump: pump,
-        isSourcePump: isInlet,
-        deviceId: deviceId,
-        customerId: customerId,
-        controllerId: controllerId,
-        isMobile: true,
-        modelId: modelId,
-        pumpPosition: 'First',
-        isAvailFrtSite: (cFertilizerSite.isNotEmpty || lFertilizerSite.isNotEmpty),
-        isNova: isNova,
-      )));
-    }*/
-
     return gridItems;
   }
 
@@ -271,8 +282,8 @@ class PumpStationMobile extends StatelessWidget {
       List<FertilizerSiteModel> fertilizerSite, bool isNova) {
 
     return fertilizerSite.map((site) {
-      final widgets = <Widget>[];
 
+      final widgets = <Widget>[];
       final List<Widget> channelWidgets = [];
 
       for (int channelIndex = 0; channelIndex < site.channel.length; channelIndex++) {
@@ -300,10 +311,10 @@ class PumpStationMobile extends StatelessWidget {
         fertilizerSite: site,
         isMobile: true,
       ));
+
       widgets.addAll(channelWidgets);
 
-
-      return SingleChildScrollView(
+      final boosterRow = SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: Padding(
           padding: const EdgeInsets.only(bottom: 5),
@@ -313,6 +324,29 @@ class PumpStationMobile extends StatelessWidget {
           ),
         ),
       );
+
+      // old UI when there is no fertilizerChannel
+      if (!site.hasTankSystem) return boosterRow;
+
+      // NEW: tank system on top, booster + channels on the next line
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FertTankSystemWidget(
+            system: site.tankSystem!,
+            customerId: customerId,
+            controllerId: controllerId,
+            modelId: modelId,
+            deviceId: deviceId,
+            isWide: false,
+            maxWidth: MediaQuery.sizeOf(context).width - 24,
+            // used only on a phone browser
+          ),
+          boosterRow,
+        ],
+      );
     }).toList();
   }
+
 }

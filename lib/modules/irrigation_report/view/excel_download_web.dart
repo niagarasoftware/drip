@@ -1,21 +1,25 @@
 import 'dart:convert';
 import 'dart:html' as html;
+import 'dart:typed_data';
+import 'package:excel/excel.dart';
 import 'excel_builder.dart';
+import 'irrigation_log_pdf_builder.dart';
 
-/// This file is selected by the conditional import in log_home.dart when
-/// `dart.library.html` is available (i.e. Flutter web builds). It must stay
-/// in sync with excel_download_stub.dart's non-web counterpart.
-///
-/// IMPORTANT: both header row and data rows are built by buildLogsExcel()
-/// from the SAME column-group list, so they can never drift out of sync.
-/// Do not go back to building the header row and data rows from separately
-/// filtered lists (e.g. 'xColumn' vs 'xColumnData') - that mismatch was the
-/// root cause of the "RangeError: no indices are valid: 0" crash, since a
-/// group's label list and its data list could end up with different
-/// lengths depending on which columns the user had toggled on.
-Future<bool> generateExcel(Map<String, dynamic> data, String name) async {
+Future<bool> generateExcel(dynamic data, String name) async {
   try {
-    final excel = buildLogsExcel(data);
+    final Excel excel;
+    if (data is Map<String, Map<String, dynamic>>) {
+      excel = buildMultiSheetLogsExcel(data);
+    } else if (data is Map<String, dynamic>) {
+      bool isMultiSheet = data.isNotEmpty && data.values.every((v) => v is Map);
+      if (isMultiSheet) {
+        excel = buildMultiSheetLogsExcel(data.map((k, v) => MapEntry(k, Map<String, dynamic>.from(v))));
+      } else {
+        excel = buildLogsExcel(data);
+      }
+    } else {
+      return false;
+    }
 
     // Save the file
     var fileBytes = excel.encode();
@@ -38,6 +42,25 @@ Future<bool> generateExcel(Map<String, dynamic> data, String name) async {
   } catch (e, stackTrace) {
     print('Error generating Excel: $e');
     print('stackTrace generating Excel: $stackTrace');
+    return false;
+  }
+}
+
+Future<bool> generatePdf(dynamic data, String name) async {
+  try {
+    final Uint8List bytes = generateIrrigationLogPdfBytes(data, name);
+    final content = base64Encode(bytes);
+
+    html.AnchorElement(
+      href: 'data:application/pdf;base64,$content',
+    )
+      ..setAttribute('download', '$name.pdf')
+      ..click();
+
+    return true;
+  } catch (e, stackTrace) {
+    print('Error generating PDF Web: $e');
+    print('stackTrace generating PDF Web: $stackTrace');
     return false;
   }
 }

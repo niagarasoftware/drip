@@ -21,7 +21,7 @@ class WindCard extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      height: double.infinity,
+      height: 400,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -54,41 +54,42 @@ class WindCard extends StatelessWidget {
               const Expanded(
                 child: Text(
                   'Wind Direction',
-                   overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w100,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
 
               // Status in header
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
+
+            ],
+          ),
+          const SizedBox(height: 10),
+
+
+          Row(
+            children: [
+              SizedBox(width: 48,),
+              Text(
+                statusCode == 255 ? 'Normal' : 'Alert',
+                style: TextStyle(
                   color: _statusColor(statusCode),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  statusCode == 255 ? 'Normal' : 'Alert',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
 
-          const SizedBox(height: 10),
 
           // ==========================
           // CURRENT DIRECTION TEXT
           // ==========================
+
+          const SizedBox(height: 10),
           Text(
             '${directionAngle.toStringAsFixed(0)}° - $direction',
             maxLines: 1,

@@ -201,8 +201,10 @@ class StandAloneViewModel extends ChangeNotifier {
       var response = await repository.fetchManualOperation(body);
       if (response.statusCode == 200) {
         final jsonResponse = json.decode(response.body);
+        print('jsonResponse:$jsonResponse');
         if (jsonResponse['data'] != null) {
           dynamic data = jsonResponse['data'];
+
           standAloneData = StandAloneModel.fromJson(data);
           updatePreviousSelection(standAloneData!);
         } else {
@@ -217,9 +219,63 @@ class StandAloneViewModel extends ChangeNotifier {
     }
   }
 
-  void updatePreviousSelection(StandAloneModel data) {
+  void clearAllEquipmentSelections() {
+    for (var line in masterData.irrigationLine) {
+      for (var source in [...line.inletSources, ...line.outletSources, ...line.aeratorSources]) {
+        for (var pump in [...source.outletPump, ...source.aeratorPump]) {
+          pump.selected = false;
+        }
+      }
+      for (var valve in line.valveObjects) {
+        valve.isOn = false;
+      }
+      for (var fogger in line.foggerObjects) {
+        fogger.isOn = false;
+      }
+      for (var mainValve in line.mainValveObjects) {
+        mainValve.selected = false;
+      }
+      if (line.centralFilterSite != null) {
+        for (var filter in line.centralFilterSite!.filters) {
+          filter.selected = false;
+        }
+      }
+      if (line.localFilterSite != null) {
+        for (var filter in line.localFilterSite!.filters) {
+          filter.selected = false;
+        }
+      }
+      for (var site in [line.centralFertilizerSite, line.localFertilizerSite]) {
+        if (site == null) continue;
+        for (var booster in site.boosterPump) {
+          booster.selected = false;
+        }
+        for (var agitator in site.agitator) {
+          agitator.selected = false;
+        }
+        for (var channel in site.channel) {
+          channel.selected = false;
+        }
+        if (site.hasTankSystem) {
+          for (var mainSource in site.tankSystem!.mainSources) {
+            for (var pump in mainSource.pumps) {
+              pump.selected = false;
+            }
+          }
+          for (var tank in site.tankSystem!.tanks) {
+            for (var valve in [...tank.inletValves, ...tank.outletValves]) {
+              valve.selected = false;
+            }
+          }
+        }
+      }
+    }
+  }
 
-    for (var item in standAloneData!.selection) {
+  void updatePreviousSelection(StandAloneModel data) {
+    clearAllEquipmentSelections();
+
+    for (var item in data.selection) {
       if (item.sNo is num) {
         final num fullNo = item.sNo as num;
         final int serialNo = fullNo.floor();
@@ -228,6 +284,13 @@ class StandAloneViewModel extends ChangeNotifier {
           case 5:
             for (var line in masterData.irrigationLine) {
               for (var waterSource in line.outletSources) {
+                waterSource.outletPump
+                    .where((pump) => pump.sNo == fullNo)
+                    .forEach((pump) => pump.selected = true);
+              }
+            }
+            for (var line in masterData.irrigationLine) {
+              for (var waterSource in line.inletSources) {
                 waterSource.outletPump
                     .where((pump) => pump.sNo == fullNo)
                     .forEach((pump) => pump.selected = true);
@@ -272,7 +335,7 @@ class StandAloneViewModel extends ChangeNotifier {
               for (var line in masterData.irrigationLine) {
                 line.valveObjects
                     .where((valve) => valve.sNo == fullNo)
-                    .forEach((valve) => valve.isOn = true); // valves use isOn
+                    .forEach((valve) => valve.isOn = true);
               }
             }
             break;
@@ -284,10 +347,39 @@ class StandAloneViewModel extends ChangeNotifier {
                   .forEach((valve) => valve.isOn = true);
             }
             break;
+
+          case 16:
+            for (var line in masterData.irrigationLine) {
+              line.foggerObjects
+                  .where((fgr) => fgr.sNo == fullNo)
+                  .forEach((fgr) => fgr.isOn = true);
+            }
+            break;
+        }
+
+        // Check Fertilizer Main Source Pumps & Tank Valves
+        for (var line in masterData.irrigationLine) {
+          for (var site in [line.centralFertilizerSite, line.localFertilizerSite]) {
+            if (site == null || !site.hasTankSystem) continue;
+            for (var mainSource in site.tankSystem!.mainSources) {
+              for (var pump in mainSource.pumps) {
+                if (pump.sNo == fullNo) {
+                  pump.selected = true;
+                }
+              }
+            }
+            for (var tank in site.tankSystem!.tanks) {
+              for (var valve in [...tank.inletValves, ...tank.outletValves]) {
+                if (valve.sNo == fullNo) {
+                  valve.selected = true;
+                }
+              }
+            }
+          }
         }
       } else if (item.sNo is String) {
         final String sequenceNo = item.sNo;
-        for (var seq in standAloneData!.sequence) {
+        for (var seq in data.sequence) {
           if (seq.sNo == sequenceNo) {
             seq.selected = true;
           }
@@ -515,6 +607,11 @@ class StandAloneViewModel extends ChangeNotifier {
     String strSldLocFrtAgitatorSrlNo = extractCFrtAgitatorSN(masterData.irrigationLine,'local');
     String strSldLocFrtSelectorSrlNo = extractCFrtSelectorSN(masterData.irrigationLine,'local');
 
+    String strSldFertMainSourcePumpSrlNo = extractFertMainSourcePumpSNos();
+    String strSldFertTankValveSrlNo = extractFertTankValveSNos();
+
+    debugPrint('[StandAlone] Selected Fert Main Source Pump sNos: $strSldFertMainSourcePumpSrlNo');
+    debugPrint('[StandAlone] Selected Fert Tank Valve sNos: $strSldFertTankValveSrlNo');
 
     if(ddCurrentPosition==0 && !isNova) {
       List<String> allPumpSrlNo = [];
@@ -526,6 +623,7 @@ class StandAloneViewModel extends ChangeNotifier {
         strSldSourcePumpSrlNo,
         strSldIrrigationPumpSrlNo,
         strSldAeratorPumpSrlNo,
+        strSldFertMainSourcePumpSrlNo,
       ];
 
       for (var line in masterData.irrigationLine) {
@@ -535,6 +633,18 @@ class StandAloneViewModel extends ChangeNotifier {
             standaloneSelection.add({
               'sNo': line.valveObjects[j].sNo,
               'selected': line.valveObjects[j].isOn,
+            });
+          }
+        }
+      }
+
+      for (var line in masterData.irrigationLine) {
+        for (int j = 0; j < line.foggerObjects.length; j++) {
+          if (line.foggerObjects[j].isOn) {
+            strSldValveSrlNo += '${line.foggerObjects[j].sNo}_';
+            standaloneSelection.add({
+              'sNo': line.foggerObjects[j].sNo,
+              'selected': line.foggerObjects[j].isOn,
             });
           }
         }
@@ -572,6 +682,8 @@ class StandAloneViewModel extends ChangeNotifier {
 
         strSldCtrlFrtSelectorSrlNo,
         strSldLocFrtSelectorSrlNo,
+
+        strSldFertTankValveSrlNo,
       ];
 
       if (strSldIrrigationPumpSrlNo.isNotEmpty && strSldValveSrlNo.isEmpty)
@@ -627,7 +739,6 @@ class StandAloneViewModel extends ChangeNotifier {
 
       strSldMainValveId = strSldMainValveId.isNotEmpty ? strSldMainValveId.substring(
           0, strSldMainValveId.length - 1) : '';
-
 
       for (var lineOrSq in standAloneData!.sequence) {
         if(lineOrSq.selected){
@@ -828,9 +939,85 @@ class StandAloneViewModel extends ChangeNotifier {
     return result.isNotEmpty ? result.substring(0, result.length - 1) : '';
   }
 
+  String extractFertMainSourcePumpSNos() {
+    String result = '';
+    final seenSNos = <double>{};
+    for (var line in masterData.irrigationLine) {
+      for (var site in [line.centralFertilizerSite, line.localFertilizerSite]) {
+        if (site == null || !site.hasTankSystem) continue;
+        for (var mainSource in site.tankSystem!.mainSources) {
+          for (var pump in mainSource.pumps) {
+            if (pump.selected && !seenSNos.contains(pump.sNo)) {
+              seenSNos.add(pump.sNo);
+              result += '${pump.sNo}_';
+              standaloneSelection.add({
+                'sNo': pump.sNo,
+                'selected': pump.selected,
+              });
+            }
+          }
+        }
+      }
+    }
+    return result.isNotEmpty ? result.substring(0, result.length - 1) : '';
+  }
+
+  String extractFertTankValveSNos() {
+    String result = '';
+    final seenSNos = <double>{};
+    for (var line in masterData.irrigationLine) {
+      for (var site in [line.centralFertilizerSite, line.localFertilizerSite]) {
+        if (site == null || !site.hasTankSystem) continue;
+        for (var tank in site.tankSystem!.tanks) {
+          for (var valve in [...tank.inletValves, ...tank.outletValves]) {
+            if (valve.selected && !seenSNos.contains(valve.sNo)) {
+              seenSNos.add(valve.sNo);
+              result += '${valve.sNo}_';
+              standaloneSelection.add({
+                'sNo': valve.sNo,
+                'selected': valve.selected,
+              });
+            }
+          }
+        }
+      }
+    }
+    return result.isNotEmpty ? result.substring(0, result.length - 1) : '';
+  }
+
   void startByStandaloneDefault(context, List<String> allRelaySrlNo, List<String> allPumpSno){
-    String pumpRelays = allPumpSno.where((s) => s.isNotEmpty).join('_');
-    String otherRelays = allRelaySrlNo.where((s) => s.isNotEmpty).join('_');
+    final uniquePumps = <String>{};
+    for (var s in allPumpSno) {
+      if (s.isNotEmpty) {
+        for (var part in s.split('_')) {
+          if (part.trim().isNotEmpty) {
+            uniquePumps.add(part.trim());
+          }
+        }
+      }
+    }
+    String pumpRelays = uniquePumps.join('_');
+
+    final uniqueRelays = <String>{};
+    for (var s in allRelaySrlNo) {
+      if (s.isNotEmpty) {
+        for (var part in s.split('_')) {
+          if (part.trim().isNotEmpty) {
+            uniqueRelays.add(part.trim());
+          }
+        }
+      }
+    }
+    String otherRelays = uniqueRelays.join('_');
+
+    debugPrint('[StandAlone] Final Pump Relays: $pumpRelays');
+    debugPrint('[StandAlone] Final Other Relays: $otherRelays');
+    debugPrint('[StandAlone] Standalone Selection API Data: $standaloneSelection');
+
+    if (pumpRelays.isEmpty && otherRelays.isEmpty) {
+      displayAlert(context, 'Please select at least one equipment to start.');
+      return;
+    }
 
     String payload = '';
     String payLoadFinal = '';
@@ -847,6 +1034,8 @@ class StandAloneViewModel extends ChangeNotifier {
       payLoadFinal = jsonEncode({
         "800": {"801": payload}
       });
+
+      debugPrint('[StandAlone] Final Generated MQTT Payload: $payLoadFinal');
 
       final commService = Provider.of<CommunicationService>(context, listen: false);
       commService.sendCommand(serverMsg: '', payload: payLoadFinal);
@@ -911,5 +1100,4 @@ class StandAloneViewModel extends ChangeNotifier {
         )
     );
   }
-
 }

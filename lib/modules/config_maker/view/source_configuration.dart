@@ -9,6 +9,7 @@ import '../../../Constants/dialog_boxes.dart';
 import '../../../Constants/properties.dart';
 import '../model/source_model.dart';
 import '../state_management/config_maker_provider.dart';
+import '../../../Widgets/custom_buttons.dart';
 import '../../../Widgets/custom_drop_down_button.dart';
 import '../../../Widgets/sized_image.dart';
 import '../../../utils/constants.dart';
@@ -149,6 +150,8 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
                                             source.level = 0.0;
                                             source.topFloatForInletPump = 0.0;
                                             source.bottomFloatForInletPump = 0.0;
+                                          } else if([6, 7].contains(source.sourceType)){
+                                            source.inletPump.clear();
                                           }
                                         });
                                       }
@@ -197,14 +200,15 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
                                 spacing: 30,
                                 runSpacing: 20,
                                 children: [
+                                  getTankCapacityInput(source),
                                   for(var pumpMode in [1,2])
                                     ...[
-                                      if(pumpMode == 1 && ![4,5].contains(source.sourceType))
+                                      if(pumpMode == 1 && ![4,5,6,7].contains(source.sourceType))
                                         getPumpSelection(source, pumpMode),
                                       if(pumpMode == 2)
                                         getPumpSelection(source, pumpMode),
                                     ],
-                                  if(![4,5].contains(source.sourceType) && widget.configPvd.listOfGeneratedObject.any((object) => object.objectId == AppConstants.valveObjectId))
+                                  if(![4,5,6,7].contains(source.sourceType) && widget.configPvd.listOfGeneratedObject.any((object) => object.objectId == AppConstants.valveObjectId))
                                     ...[
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -279,13 +283,21 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
                                                       singleSelection: false,
                                                       listOfObject: widget.configPvd.listOfGeneratedObject.where((object) => (object.objectId == AppConstants.valveObjectId && !widget.configPvd.source.any((src) => src.valves.contains(object.sNo)))).toList(),
                                                       onPressed: (){
-                                                        setState(() {
-                                                          source.outletValves.clear();
-                                                          source.outletValves.addAll(widget.configPvd.listOfSelectedSno);
-                                                          widget.configPvd.updateAssignObject(sNo: source.commonDetails.sNo!, objectId: AppConstants.valveObjectId,listOfSerialNo: widget.configPvd.listOfSelectedSno);
-                                                          widget.configPvd.listOfSelectedSno.clear();
-                                                        });
-                                                        Navigator.pop(context);
+                                                        if (widget.configPvd.listOfSelectedSno.length > 1) {
+                                                          simpleDialogBox(
+                                                            context: context,
+                                                            title: 'Alert',
+                                                            message: 'Only single valve can be selected for outlet valve.',
+                                                          );
+                                                        } else {
+                                                          setState(() {
+                                                            source.outletValves.clear();
+                                                            source.outletValves.addAll(widget.configPvd.listOfSelectedSno);
+                                                            widget.configPvd.updateAssignObject(sNo: source.commonDetails.sNo!, objectId: AppConstants.valveObjectId,listOfSerialNo: widget.configPvd.listOfSelectedSno);
+                                                            widget.configPvd.listOfSelectedSno.clear();
+                                                          });
+                                                          Navigator.pop(context);
+                                                        }
                                                       }
                                                   );
                                                 },
@@ -295,11 +307,142 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
                                         ),
                                       ),
                                     ],
-                                  if(![4,5].contains(source.sourceType))
+                                  if(![4,5,6,7].contains(source.sourceType))
                                     for(var mode in [1,2,3,4,5,6])
                                       getLevelAndFloatSelection(source, mode),
                                   if([6,7].contains(source.sourceType))
                                     ...[
+                                      for(var mode in [1,2,3,4,5,6])
+                                        getLevelAndFloatSelection(source, mode),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(8),
+                                          color: Theme.of(context).primaryColorLight.withOpacity(0.1),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(Icons.science, color: Colors.black, size: 20),
+                                            const SizedBox(width: 20,),
+                                            const Text('Nutrient : ', style: AppProperties.listTileBlackBoldStyle,),
+                                            Expanded(
+                                              child: Center(
+                                                child: Text(
+                                                  source.nutrient == 0.0
+                                                      ? '-'
+                                                      : (widget.configPvd.getNutrientBySNo(source.nutrient)?.name ?? '-'),
+                                                  style: const TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold, overflow: TextOverflow.ellipsis),
+                                                ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                                onPressed: (){
+                                                  showNutrientSelectionDialog(
+                                                    context: context,
+                                                    source: source,
+                                                    configPvd: widget.configPvd,
+                                                    onSelected: () {
+                                                      setState(() {});
+                                                    },
+                                                  );
+                                                },
+                                                icon: Icon(Icons.touch_app, color: Theme.of(context).primaryColor, size: 20,)
+                                            )
+                                          ],
+                                        ),
+                                      ),
+                                      if(widget.configPvd.listOfGeneratedObject.any((object) => object.objectId == AppConstants.tankValveObjectId))
+                                        ...[
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              borderRadius: BorderRadius.circular(8),
+                                              color: Theme.of(context).primaryColorLight.withOpacity(0.1),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                SizedImage(imagePath: '${AppConstants.svgObjectPath}objectId_${AppConstants.tankValveObjectId}.svg', color: Colors.black,),
+                                                const SizedBox(width: 20,),
+                                                const Text('Inlet Tank Valve : ', style: AppProperties.listTileBlackBoldStyle,),
+                                                Expanded(
+                                                  child: Center(
+                                                    child: Text(source.inletTankValve.map((sNo) => getObjectName(sNo, widget.configPvd).name!).join(', '), style: const TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold, overflow: TextOverflow.ellipsis),),
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                    onPressed: (){
+                                                      setState(() {
+                                                        widget.configPvd.listOfSelectedSno.clear();
+                                                        widget.configPvd.listOfSelectedSno.addAll(source.inletTankValve);
+                                                      });
+                                                      selectionDialogBox(
+                                                          context: context,
+                                                          title: 'Select Inlet Tank Valve',
+                                                          singleSelection: false,
+                                                          listOfObject: widget.configPvd.listOfGeneratedObject.where((object) => (object.objectId == AppConstants.tankValveObjectId && !widget.configPvd.source.any((src) => src.outletTankValve.contains(object.sNo)))).toList(),
+                                                          onPressed: (){
+                                                            setState(() {
+                                                              source.inletTankValve.clear();
+                                                              source.inletTankValve.addAll(widget.configPvd.listOfSelectedSno);
+                                                              widget.configPvd.updateAssignObject(sNo: source.commonDetails.sNo!, objectId: AppConstants.tankValveObjectId,listOfSerialNo: widget.configPvd.listOfSelectedSno);
+                                                              widget.configPvd.listOfSelectedSno.clear();
+                                                            });
+                                                            Navigator.pop(context);
+                                                          }
+                                                      );
+                                                    },
+                                                    icon: Icon(Icons.touch_app, color: Theme.of(context).primaryColor, size: 20,)
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              borderRadius: BorderRadius.circular(8),
+                                              color: Theme.of(context).primaryColorLight.withOpacity(0.1),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                SizedImage(imagePath: '${AppConstants.svgObjectPath}objectId_${AppConstants.tankValveObjectId}.svg', color: Colors.black,),
+                                                const SizedBox(width: 20,),
+                                                const Text('Outlet Tank Valve : ', style: AppProperties.listTileBlackBoldStyle,),
+                                                Expanded(
+                                                  child: Center(
+                                                    child: Text(source.outletTankValve.map((sNo) => getObjectName(sNo, widget.configPvd).name!).join(', '), style: const TextStyle(color: Colors.teal, fontSize: 12, fontWeight: FontWeight.bold, overflow: TextOverflow.ellipsis),),
+                                                  ),
+                                                ),
+                                                IconButton(
+                                                    onPressed: (){
+                                                      setState(() {
+                                                        widget.configPvd.listOfSelectedSno.clear();
+                                                        widget.configPvd.listOfSelectedSno.addAll(source.outletTankValve);
+                                                      });
+                                                      selectionDialogBox(
+                                                          context: context,
+                                                          title: 'Select Outlet Tank Valve',
+                                                          singleSelection: false,
+                                                          listOfObject: widget.configPvd.listOfGeneratedObject.where((object) => (object.objectId == AppConstants.tankValveObjectId && !widget.configPvd.source.any((src) => src.inletTankValve.contains(object.sNo)))).toList(),
+                                                          onPressed: (){
+                                                            setState(() {
+                                                              source.outletTankValve.clear();
+                                                              source.outletTankValve.addAll(widget.configPvd.listOfSelectedSno);
+                                                              widget.configPvd.updateAssignObject(sNo: source.commonDetails.sNo!, objectId: AppConstants.tankValveObjectId,listOfSerialNo: widget.configPvd.listOfSelectedSno);
+                                                              widget.configPvd.listOfSelectedSno.clear();
+                                                            });
+                                                            Navigator.pop(context);
+                                                          }
+                                                      );
+                                                    },
+                                                    icon: Icon(Icons.touch_app, color: Theme.of(context).primaryColor, size: 20,)
+                                                )
+                                              ],
+                                            ),
+                                          ),
+                                        ],
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                         decoration: BoxDecoration(
@@ -358,6 +501,68 @@ class _SourceConfigurationState extends State<SourceConfiguration> {
           ),
         );
       }),
+    );
+  }
+
+  Widget getTankCapacityInput(SourceModel source){
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: Theme.of(context).primaryColorLight.withOpacity(0.1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.storage, color: Theme.of(context).primaryColor, size: 20),
+          const SizedBox(width: 8,),
+          const Text('Tank Capacity : ', style: AppProperties.listTileBlackBoldStyle,),
+          Container(
+            width: 90,
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: Colors.teal.shade300, width: 1.5),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withOpacity(0.05),
+                  blurRadius: 2,
+                  offset: const Offset(0, 1),
+                )
+              ],
+            ),
+            child: Center(
+              child: TextFormField(
+                initialValue: source.tankCapacity == 0.0
+                    ? ''
+                    : (source.tankCapacity % 1 == 0
+                        ? source.tankCapacity.toInt().toString()
+                        : source.tankCapacity.toString()),
+                keyboardType: TextInputType.number,
+                style: const TextStyle(
+                  color: Colors.teal,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+                decoration: const InputDecoration(
+                  hintText: '1000',
+                  hintStyle: TextStyle(color: Colors.grey, fontSize: 12),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
+                onChanged: (value) {
+                  source.tankCapacity = double.tryParse(value) ?? 0.0;
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 6,),
+          const Text('Ltrs', style: TextStyle(color: Colors.teal, fontSize: 11, fontWeight: FontWeight.bold)),
+        ],
+      ),
     );
   }
 
@@ -955,4 +1160,134 @@ Widget getTankImage(SourceModel source ,ConfigMakerProvider configPvd, {bool das
       height: 120* configPvd.ratio,
     );
   }
+}
+
+void showNutrientSelectionDialog({
+  required BuildContext context,
+  required SourceModel source,
+  required ConfigMakerProvider configPvd,
+  required void Function() onSelected,
+}) {
+  showDialog(
+    context: context,
+    builder: (context) {
+      double selectedSNo = source.nutrient;
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: Row(
+              children: const [
+                Icon(
+                  Icons.science,
+                  color: Colors.teal,
+                  size: 30,
+                ),
+                SizedBox(width: 10),
+                Text(
+                  'Select Nutrient',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 500,
+              height: 400,
+              child: configPvd.nutrients.isEmpty
+                  ? const Center(child: Text('No nutrients available'))
+                  : SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            onTap: () {
+                              setDialogState(() {
+                                selectedSNo = 0.0;
+                              });
+                            },
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(5),
+                                color: selectedSNo == 0.0
+                                    ? Colors.teal.shade100
+                                    : Colors.grey.shade100,
+                                border: Border.all(
+                                  color: selectedSNo == 0.0 ? Colors.teal : Colors.grey.shade300,
+                                ),
+                              ),
+                              child: Row(
+                                children: const [
+                                  Icon(Icons.clear, size: 18, color: Colors.grey),
+                                  SizedBox(width: 8),
+                                  Text('None', style: AppProperties.listTileBlackBoldStyle),
+                                ],
+                              ),
+                            ),
+                          ),
+                          for (var category in configPvd.nutrients) ...[
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8.0),
+                              child: Text(
+                                category.category,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                  color: primary,
+                                ),
+                              ),
+                            ),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: category.list.map((nutrient) {
+                                bool isSelected = selectedSNo == nutrient.sNo;
+                                return InkWell(
+                                  onTap: () {
+                                    setDialogState(() {
+                                      selectedSNo = nutrient.sNo;
+                                    });
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(5),
+                                      color: isSelected
+                                          ? Colors.teal.shade300
+                                          : Colors.grey.shade100,
+                                      border: Border.all(
+                                        color: isSelected ? Colors.teal : Colors.grey.shade300,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      nutrient.name,
+                                      style: TextStyle(
+                                        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                                        color: isSelected ? Colors.white : Colors.black87,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                            const Divider(height: 20),
+                          ],
+                        ],
+                      ),
+                    ),
+            ),
+            actions: [
+              CustomMaterialButton(
+                onPressed: () {
+                  source.nutrient = selectedSNo;
+                  onSelected();
+                  Navigator.pop(context);
+                },
+              )
+            ],
+          );
+        },
+      );
+    },
+  );
 }

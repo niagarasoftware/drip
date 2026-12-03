@@ -1,10 +1,16 @@
+import 'dart:typed_data';
+import 'package:excel/excel.dart';
+
 import 'package:data_table_2/data_table_2.dart';
 import 'package:fl_chart/fl_chart.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Border;
 import 'package:intl/intl.dart';
+import 'package:flutter/painting.dart' as painting;
 
 import 'package:oro_drip_irrigation/Screens/planning/weather/weather_report_model.dart';
 import 'package:oro_drip_irrigation/Screens/planning/weather/weather_report_sensor_modelGsm.dart';
+import 'package:oro_drip_irrigation/Screens/planning/weather/widgets/weather_excel_download_io.dart'
+if (dart.library.html) 'package:oro_drip_irrigation/Screens/planning/weather/widgets/weather_excel_download_web.dart' as excelDownloader;
 
 import '../../../repository/repository.dart';
 import '../../../services/http_service.dart';
@@ -26,6 +32,7 @@ class SensorDailyReport {
   final double maxValue;
   final double averageValue;
   final int validHours;
+  final String? wetHours;
 
   const SensorDailyReport({
     required this.date,
@@ -34,6 +41,7 @@ class SensorDailyReport {
     required this.maxValue,
     required this.averageValue,
     required this.validHours,
+    this.wetHours,
   });
 }
 
@@ -70,14 +78,167 @@ class _SensorHourlyReportPageState
 
   bool isLoading = false;
   bool isGraphView = true;
+  bool isDownloading = false;
 
   List<SensorHourReportGsm> hourlyReport = [];
   List<SensorDailyReport> dailyReport = [];
+
+  bool get _isLeafWetness =>
+      ((double.tryParse(widget.sensorSrNo) ?? -1) * 1000).round() == 37001;
+
+  // Device encodes wet duration as HH.MM (hours and minutes),
+  // not a decimal number: 06.49 -> 06:49, 27.40 -> 27:40.
+  int? _wetMinutes(String? raw) {
+    if (raw == null || raw.trim().isEmpty || raw.trim().toUpperCase() == 'NA') {
+      return null;
+    }
+    final parts = raw.trim().split(RegExp(r'[.:]'));
+    if (parts.length != 2) return null;
+    final hours = int.tryParse(parts[0]);
+    final minutes = int.tryParse(parts[1]);
+    if (hours == null || hours < 0 || minutes == null ||
+        minutes < 0 || minutes >= 60) return null;
+    return hours * 60 + minutes;
+  }
+
+  String formatWetHours(String? raw) {
+    return _formatWetMinutes(_wetMinutes(raw));
+  }
+
+  String _wetDuration(String? raw) => formatWetHours(raw);
+
+  // Daily readings are cumulative. Add only increases; after a reset,
+  // start accumulating from the new reading rather than summing snapshots.
+  int? _periodWetTotalMinutes(List<SensorDailyReport> reports) {
+    final sorted = List<SensorDailyReport>.from(reports)
+      ..sort((a, b) => a.date.compareTo(b.date));
+    int? previous;
+    int total = 0;
+    for (final day in sorted) {
+      final current = _wetMinutes(day.wetHours);
+      if (current == null) continue;
+      total += previous == null || current < previous
+          ? current
+          : current - previous;
+      previous = current;
+    }
+    return previous == null ? null : total;
+  }
+
+  // Convert cumulative wet duration into per-hour increments.
+  // The first available reading is used as the baseline; a counter reset
+  // starts a new accumulation. Missing readings are not treated as zero.
+  Map<String, int> _hourlyWetMinutes(List<SensorHourReportGsm> reports) {
+    final sorted = List<SensorHourReportGsm>.from(reports)
+      ..sort((a, b) => a.hour.compareTo(b.hour));
+    final increments = <String, int>{};
+    int? previous;
+    for (final item in sorted) {
+      final current = _wetMinutes(item.wetHours);
+      if (current == null) continue;
+      increments[item.hour] = previous == null || current < previous
+          ? current
+          : current - previous;
+      previous = current;
+    }
+    return increments;
+  }
+
+  // Leaf wetness value from the device is a level code (0-4), not a %.
+  // Levels used for display: 1 = Dry, 2 = Slightly Dry, 3 = Slightly Wet, 4 = Wet.
+  static const List<String> _leafLevelNames = [
+    '',
+    'Dry',
+    'Slightly Dry',
+    'Slightly Wet',
+    'Wet',
+  ];
+
+  static const List<Color> _leafLevelColors = [
+    Colors.transparent,
+    Color(0xFFE6A23C), // Dry - amber
+    Color(0xFFF3D27A), // Slightly Dry - light amber
+    Color(0xFF7CC4E8), // Slightly Wet - light blue
+    Color(0xFF1E78D2), // Wet - blue
+  ];
+
+  int? _leafRawValue(String raw) {
+    final String v = raw.trim();
+    if (v.isEmpty || v.toUpperCase() == 'NA') return null;
+    return int.tryParse(v) ?? double.tryParse(v)?.round();
+  }
+
+  int? _leafLevel(String raw) {
+    final int? parsedValue = _leafRawValue(raw);
+    if (parsedValue == null) return null;
+    switch (parsedValue) {
+      case 0:
+      case 1:
+        return 1;
+      case 2:
+        return 2;
+      case 3:
+        return 3;
+      case 4:
+        return 4;
+      default:
+        return 1;
+    }
+  }
+
+  String _leafWetnessLabel(String raw) {
+    final int? parsedValue = _leafRawValue(raw);
+    final int? level = _leafLevel(raw);
+    if (parsedValue == null || level == null) return 'NA';
+    return '$parsedValue - ${_leafLevelNames[level]}';
+  }
+
+  String _formatWetMinutes(int? minutes) {
+    if (minutes == null) return 'NA';
+    return '${(minutes ~/ 60).toString().padLeft(2, '0')}:'
+        '${(minutes % 60).toString().padLeft(2, '0')}';
+  }
 
   @override
   void initState() {
     super.initState();
     fetchReport();
+  }
+
+  double _parseHour(String timeString) {
+    return double.tryParse(timeString.split(':').first) ?? 0.0;
+  }
+
+  // =========================================================
+  // CHECK WHETHER SELECTED DATE IS TODAY
+  // =========================================================
+
+  bool _isSelectedDateToday() {
+    final now = DateTime.now();
+
+    final today = DateFormat('yyyy-MM-dd').format(now);
+
+    return selectedDate.year == now.year &&
+        selectedDate.month == now.month &&
+        selectedDate.day == now.day;
+  }
+
+  // =========================================================
+  // CHECK WHETHER HOUR CAN BE DISPLAYED
+  // =========================================================
+
+  bool _canShowHour(String hour) {
+    // For previous dates show all available data.
+    if (!_isSelectedDateToday()) {
+      return true;
+    }
+
+    final now = DateTime.now();
+
+    final int reportHour =
+        int.tryParse(hour.split(':').first) ?? 0;
+
+    return reportHour <= now.hour;
   }
 
   // ============================================================
@@ -123,6 +284,9 @@ class _SensorHourlyReportPageState
         "fromDate": date,
         "toDate": date,
       });
+
+      debugPrint('API Status Code: ${response.statusCode}');
+      debugPrint('API Response Body: ${response.body}');
 
       final WeatherReportModel model =
       weatherReportModelFromJson(
@@ -257,6 +421,9 @@ class _SensorHourlyReportPageState
         "toDate": toDate,
       });
 
+      debugPrint('API Status Code: ${response.statusCode}');
+      debugPrint('API Response Body: ${response.body}');
+
       final WeatherReportModel model =
       weatherReportModelFromJson(
         response.body,
@@ -317,13 +484,7 @@ class _SensorHourlyReportPageState
         endDate = today;
       }
 
-      // Last 30 days including selected date.
-      //
-      // Example:
-      // selectedDate = 28-09-2026
-      //
-      // fromDate = 30-08-2026
-      // toDate   = 28-09-2026
+
       final DateTime startDate =
       endDate.subtract(
         const Duration(days: 29),
@@ -350,6 +511,9 @@ class _SensorHourlyReportPageState
         "fromDate": fromDate,
         "toDate": toDate,
       });
+
+      debugPrint('API Status Code: ${response.statusCode}');
+      debugPrint('API Response Body: ${response.body}');
 
       final WeatherReportModel model =
       weatherReportModelFromJson(
@@ -388,103 +552,11 @@ class _SensorHourlyReportPageState
       }
     }
   }
-  // Future<void> fetchMonthlyReport() async {
-  //   if (!mounted) return;
-  //
-  //   setState(() {
-  //     isLoading = true;
-  //     hourlyReport = [];
-  //     dailyReport = [];
-  //   });
-  //
-  //   try {
-  //     final DateTime firstDay = DateTime(
-  //       selectedDate.year,
-  //       selectedDate.month,
-  //       1,
-  //     );
-  //
-  //     DateTime lastDay = DateTime(
-  //       selectedDate.year,
-  //       selectedDate.month + 1,
-  //       0,
-  //     );
-  //
-  //     final DateTime today =
-  //     _dateOnly(DateTime.now());
-  //
-  //     // Current month -> stop at today.
-  //     if (firstDay.year == today.year &&
-  //         firstDay.month == today.month) {
-  //       lastDay = today;
-  //     }
-  //
-  //     final String fromDate =
-  //     DateFormat('yyyy-MM-dd').format(
-  //       firstDay,
-  //     );
-  //
-  //     final String toDate =
-  //     DateFormat('yyyy-MM-dd').format(
-  //       lastDay,
-  //     );
-  //
-  //     debugPrint(
-  //       'Monthly report: $fromDate -> $toDate',
-  //     );
-  //
-  //     final response =
-  //     await repository.getweatherReport({
-  //       "userId": widget.userId,
-  //       "controllerId": widget.controllerId,
-  //       "fromDate": fromDate,
-  //       "toDate": toDate,
-  //     });
-  //
-  //     final WeatherReportModel model =
-  //     weatherReportModelFromJson(
-  //       response.body,
-  //     );
-  //
-  //     final List<SensorDailyReport> result =
-  //     calculateDailyReport(
-  //       model,
-  //     );
-  //
-  //     if (!mounted) return;
-  //
-  //     setState(() {
-  //       dailyReport = result;
-  //     });
-  //   } catch (e, stackTrace) {
-  //     debugPrint(
-  //       'Monthly report error: $e',
-  //     );
-  //     debugPrint(
-  //       '$stackTrace',
-  //     );
-  //
-  //     if (mounted) {
-  //       _showError(
-  //         'Unable to load monthly report',
-  //       );
-  //     }
-  //   } finally {
-  //     if (mounted) {
-  //       setState(() {
-  //         isLoading = false;
-  //       });
-  //     }
-  //   }
-  // }
-
-  // ============================================================
-  // DAILY CALCULATION
-  // ============================================================
 
   List<SensorDailyReport> calculateDailyReport(
       WeatherReportModel model,
       ) {
+    if (model.data.isEmpty) return [];
     final List<SensorDailyReport> result = [];
 
     for (final datum in model.data) {
@@ -492,6 +564,8 @@ class _SensorHourlyReportPageState
       _getHours(datum);
 
       final List<double> validValues = [];
+      String? lastWetHours;
+      int lastWetHour = -1;
 
       for (final entry in hours.entries) {
         final String hour = entry.key;
@@ -537,6 +611,13 @@ class _SensorHourlyReportPageState
         }
 
         validValues.add(value);
+        if (_isLeafWetness && _wetMinutes(parsed.wetHours) != null) {
+          final hourIndex = int.tryParse(hour.split(':').first) ?? -1;
+          if (hourIndex > lastWetHour) {
+            lastWetHour = hourIndex;
+            lastWetHours = parsed.wetHours;
+          }
+        }
       }
 
       // No valid hour.
@@ -549,15 +630,12 @@ class _SensorHourlyReportPageState
             maxValue: 0,
             averageValue: 0,
             validHours: 0,
+            wetHours: null,
           ),
         );
 
         continue;
       }
-
-      // ========================================================
-      // TOTAL - INTERNAL ONLY
-      // ========================================================
 
       double total = 0;
 
@@ -565,37 +643,18 @@ class _SensorHourlyReportPageState
         total += value;
       }
 
-      // ========================================================
-      // VALID HOURS
-      // ========================================================
-
       final int validHours =
           validValues.length;
-
-      // ========================================================
-      // AVERAGE
-      //
-      // 24 valid hours -> total / 24
-      // 17 valid hours -> total / 17
-      // ========================================================
 
       final double averageValue =
       validHours > 0
           ? total / validHours
           : 0;
 
-      // ========================================================
-      // MIN
-      // ========================================================
-
       final double minValue =
       validValues.reduce(
             (a, b) => a < b ? a : b,
       );
-
-      // ========================================================
-      // MAX
-      // ========================================================
 
       final double maxValue =
       validValues.reduce(
@@ -610,6 +669,7 @@ class _SensorHourlyReportPageState
           maxValue: maxValue,
           averageValue: averageValue,
           validHours: validHours,
+          wetHours: lastWetHours,
         ),
       );
     }
@@ -620,10 +680,6 @@ class _SensorHourlyReportPageState
 
     return result;
   }
-
-  // ============================================================
-  // ALL HOURS
-  // ============================================================
 
   Map<String, String> _getHours(
       Datum datum,
@@ -656,10 +712,6 @@ class _SensorHourlyReportPageState
     };
   }
 
-  // ============================================================
-  // HOUR VALIDATION
-  // ============================================================
-
   bool _canUseHour({
     required String date,
     required String hour,
@@ -685,17 +737,14 @@ class _SensorHourlyReportPageState
     final DateTime currentDate =
     _dateOnly(reportDate);
 
-    // Previous date -> all available hours allowed.
     if (currentDate.isBefore(today)) {
       return true;
     }
 
-    // Future date -> reject.
     if (currentDate.isAfter(today)) {
       return false;
     }
 
-    // Today -> only current hour and earlier.
     final int reportHour =
         int.tryParse(
           hour.split(':').first,
@@ -715,10 +764,6 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // CHANGE REPORT TYPE
-  // ============================================================
-
   Future<void> changeReportType(
       ReportType type,
       ) async {
@@ -732,10 +777,6 @@ class _SensorHourlyReportPageState
 
     await fetchReport();
   }
-
-  // ============================================================
-  // DATE PICKER
-  // ============================================================
 
   Future<void> selectDate() async {
     final DateTime? picked =
@@ -756,10 +797,6 @@ class _SensorHourlyReportPageState
 
     await fetchReport();
   }
-
-  // ============================================================
-  // HEADER DATE
-  // ============================================================
 
   String _getHeaderDate() {
     switch (selectedReportType) {
@@ -812,9 +849,141 @@ class _SensorHourlyReportPageState
     }
   }
 
-  // ============================================================
-  // BUILD
-  // ============================================================
+  Future<WeatherReportModel> _fetchExportModel(DateTime from, DateTime to) async {
+    final response = await repository.getweatherReport({
+      'userId': widget.userId,
+      'controllerId': widget.controllerId,
+      'fromDate': DateFormat('yyyy-MM-dd').format(from),
+      'toDate': DateFormat('yyyy-MM-dd').format(to),
+    });
+    debugPrint('API Status Code: ${response.statusCode}');
+    debugPrint('API Response Body: ${response.body}');
+    if (response.statusCode != 200) {
+      throw Exception('Weather report request failed: ${response.statusCode}');
+    }
+    return weatherReportModelFromJson(response.body);
+  }
+
+  CellValue _excelCell(String value) {
+    final number = double.tryParse(value.trim());
+    return number == null || !number.isFinite
+        ? TextCellValue(value)
+        : DoubleCellValue(number);
+  }
+
+  void _writeDailyExcelSheet(Sheet sheet, WeatherReportModel model) {
+    sheet.appendRow([
+      TextCellValue('Date'),
+      TextCellValue(_isLeafWetness ? 'Wet Duration (HH:MM)' : 'Average (${widget.unit})'),
+      TextCellValue('Min (${widget.unit})'),
+      TextCellValue('Max (${widget.unit})'),
+    ]);
+    for (final day in calculateDailyReport(model)) {
+      final valid = day.validHours > 0;
+      sheet.appendRow([
+        TextCellValue(day.date),
+        _isLeafWetness ? TextCellValue(_wetDuration(day.wetHours)) : (valid ? DoubleCellValue(day.averageValue) : TextCellValue('NA')),
+        _isLeafWetness ? TextCellValue('NA') : (valid ? DoubleCellValue(day.minValue) : TextCellValue('NA')),
+        _isLeafWetness ? TextCellValue('NA') : (valid ? DoubleCellValue(day.maxValue) : TextCellValue('NA')),
+      ]);
+    }
+  }
+
+  Future<void> downloadWeatherExcel() async {
+    if (isDownloading) return;
+    setState(() => isDownloading = true);
+    try {
+      final now = DateTime.now();
+      final today = _dateOnly(now);
+      final chosen = _dateOnly(selectedDate);
+      final end = chosen.isAfter(today) ? today : chosen;
+      final models = await Future.wait([
+        _fetchExportModel(end, end),
+        _fetchExportModel(end.subtract(const Duration(days: 6)), end),
+        _fetchExportModel(end.subtract(const Duration(days: 29)), end),
+      ]);
+
+      final workbook = Excel.createExcel();
+      final todaySheet = workbook['Today'];
+      todaySheet.appendRow(_isLeafWetness
+          ? [
+        TextCellValue('Hour'),
+        TextCellValue('Leaf Wetness'),
+        TextCellValue('Wet Duration (HH:MM)'),
+      ]
+          : [
+        TextCellValue('Hour'),
+        TextCellValue('Value (${widget.unit})'),
+        TextCellValue('Min (${widget.unit})'),
+        TextCellValue('Max (${widget.unit})'),
+        TextCellValue('Avg (${widget.unit})'),
+        TextCellValue('Status'),
+      ]);
+      final hourly = <SensorHourReportGsm>[];
+      for (final datum in models[0].data) {
+        for (final entry in _getHours(datum).entries) {
+          if (!_canUseHour(date: datum.date, hour: entry.key)) continue;
+          if (entry.value.trim().isEmpty) continue;
+          final item = parseSensorHourData(
+            raw: entry.value,
+            hour: entry.key,
+            deviceSrNo: widget.deviceSrNo,
+            targetSensor: widget.sensorSrNo,
+          );
+          if (item != null) hourly.add(item);
+        }
+      }
+      hourly.sort((a, b) => a.hour.compareTo(b.hour));
+      final exportWetByHour = _isLeafWetness
+          ? _hourlyWetMinutes(hourly)
+          : <String, int>{};
+      for (final item in hourly) {
+        if (_isLeafWetness) {
+          todaySheet.appendRow([
+            TextCellValue(item.hour),
+            TextCellValue(_leafWetnessLabel(item.value)),
+            TextCellValue(_formatWetMinutes(exportWetByHour[item.hour])),
+          ]);
+          continue;
+        }
+        final status = item.errorCode == '255'
+            ? 'Normal'
+            : item.errorCode.trim().isEmpty || item.errorCode == 'NA'
+            ? 'NA'
+            : 'ERR-${item.errorCode}';
+        todaySheet.appendRow([
+          TextCellValue(item.hour),
+          _excelCell(item.value),
+          _excelCell(item.minValue),
+          _excelCell(item.maxValue),
+          _excelCell(item.averageValue),
+          TextCellValue(status),
+        ]);
+      }
+      _writeDailyExcelSheet(workbook['Weekly'], models[1]);
+      _writeDailyExcelSheet(workbook['Monthly'], models[2]);
+      if (workbook.sheets.containsKey('Sheet1')) workbook.delete('Sheet1');
+      final encoded = workbook.encode();
+      if (encoded == null) throw StateError('Excel encoding failed');
+      final device = widget.deviceSrNo.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final timestamp = DateFormat('yyyy-MM-dd_HH-mm-ss').format(now);
+      final fileName = 'Weather_Report_${device}_$timestamp.xlsx';
+      final saveResult = await excelDownloader.saveWeatherExcel(
+        Uint8List.fromList(encoded), fileName,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 8),
+        backgroundColor: Colors.green.shade700,
+        content: Text('${saveResult.message}\nFile: ${saveResult.fileName}\nLocation: ${saveResult.location}'),
+      ));
+    } catch (error, stack) {
+      debugPrint('Excel export error: $error\n$stack');
+      if (mounted) _showError('Excel download failed: $error');
+    } finally {
+      if (mounted) setState(() => isDownloading = false);
+    }
+  }
 
   @override
   Widget build(
@@ -841,6 +1010,17 @@ class _SensorHourlyReportPageState
         ),
 
         actions: [
+          IconButton(
+            tooltip: 'Download Weather Report',
+            onPressed: isDownloading ? null : downloadWeatherExcel,
+            icon: isDownloading
+                ? const SizedBox(
+              height: 20,
+              width: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+                : const Icon(Icons.file_download_outlined, color: Colors.white),
+          ),
           IconButton(
             tooltip: isGraphView
                 ? 'Table View'
@@ -892,10 +1072,6 @@ class _SensorHourlyReportPageState
       ),
     );
   }
-
-  // ============================================================
-  // TODAY / WEEKLY / MONTHLY BUTTONS
-  // ============================================================
 
   Widget _buildReportSelector() {
     return Padding(
@@ -970,10 +1146,6 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // DATE CARD
-  // ============================================================
-
   Widget _buildDateCard() {
     return Padding(
       padding:
@@ -995,7 +1167,7 @@ class _SensorHourlyReportPageState
           decoration: BoxDecoration(
             borderRadius:
             BorderRadius.circular(8),
-            border: Border.all(
+            border: painting.Border.all(
               color:
               Colors.grey.shade300,
             ),
@@ -1031,24 +1203,21 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // GRAPH
-  // ============================================================
-
   Widget _buildGraph() {
     if (selectedReportType ==
         ReportType.today) {
-      return _buildTodayLineGraph();
+      return _isLeafWetness
+          ? _buildLeafWetnessTodayGraph()
+          : _buildTodayLineGraph();
     }
 
     return _buildDailyLineGraph();
   }
 
-  // ============================================================
-  // TODAY LINE GRAPH
-  // ============================================================
-
   Widget _buildTodayLineGraph() {
+    final wetByHour = _isLeafWetness
+        ? _hourlyWetMinutes(hourlyReport)
+        : <String, int>{};
     final List<SensorHourReportGsm> valid =
     hourlyReport.where(
           (item) {
@@ -1057,10 +1226,9 @@ class _SensorHourlyReportPageState
           return false;
         }
 
-        return double.tryParse(
-          item.value,
-        ) !=
-            null;
+        return _isLeafWetness
+            ? wetByHour.containsKey(item.hour)
+            : double.tryParse(item.value) != null;
       },
     ).toList();
 
@@ -1089,10 +1257,9 @@ class _SensorHourlyReportPageState
           ) ??
               0;
 
-      final double? value =
-      double.tryParse(
-        item.value,
-      );
+      final double? value = _isLeafWetness
+          ? (wetByHour[item.hour]?.toDouble() ?? double.nan) / 60.0
+          : double.tryParse(item.value);
 
       if (value == null) {
         continue;
@@ -1159,7 +1326,7 @@ class _SensorHourlyReportPageState
           minY: limits['min']!,
           maxY: limits['max']!,
 
-          gridData: FlGridData(
+          gridData: const FlGridData(
             show: true,
             drawVerticalLine: false,
           ),
@@ -1189,7 +1356,7 @@ class _SensorHourlyReportPageState
             AxisTitles(
               axisNameWidget:
               Text(
-                widget.unit,
+                _isLeafWetness ? 'HH:MM' : widget.unit,
               ),
 
               sideTitles:
@@ -1277,6 +1444,8 @@ class _SensorHourlyReportPageState
           LineTouchData(
             touchTooltipData:
             LineTouchTooltipData(
+              fitInsideHorizontally: true,
+              fitInsideVertically: true,
               getTooltipItems:
                   (
                   touchedSpots,
@@ -1284,18 +1453,42 @@ class _SensorHourlyReportPageState
                 return touchedSpots
                     .map(
                       (spot) {
-                    final String hour =
+                    final int spotHourInt =
                     spot.x
-                        .toInt()
+                        .toInt();
+                    final String hour =
+                    spotHourInt
                         .toString()
                         .padLeft(
                       2,
                       '0',
                     );
 
+                    final matchedReport =
+                    valid.firstWhere(
+                          (item) =>
+                      (int.tryParse(
+                          item.hour
+                              .split(
+                            ':',
+                          )
+                              .first) ??
+                          -1) ==
+                          spotHourInt,
+                      orElse: () =>
+                      valid.first,
+                    );
+
+                    final String? ts =
+                        matchedReport.timeStamp;
+                    final String tooltipText =
+                    (ts != null &&
+                        ts.isNotEmpty)
+                        ? '$ts\n${_isLeafWetness ? _formatWetMinutes(wetByHour[matchedReport.hour]) : spot.y.toStringAsFixed(2)} ${_isLeafWetness ? 'HH:MM' : widget.unit}'
+                        : '$hour:00:00\n${_isLeafWetness ? _formatWetMinutes(wetByHour[matchedReport.hour]) : spot.y.toStringAsFixed(2)} ${_isLeafWetness ? 'HH:MM' : widget.unit}';
+
                     return LineTooltipItem(
-                      '$hour:00\n'
-                          '${spot.y.toStringAsFixed(2)} ${widget.unit}',
+                      tooltipText,
                       const TextStyle(
                         color:
                         Colors.white,
@@ -1364,10 +1557,6 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // WEEKLY / MONTHLY LINE GRAPH
-  // ============================================================
-
   Widget _buildDailyLineGraph() {
     if (dailyReport.isEmpty) {
       return const Center(
@@ -1395,14 +1584,17 @@ class _SensorHourlyReportPageState
       final SensorDailyReport item =
       sorted[i];
 
-      if (item.validHours == 0) {
+      if (item.validHours == 0 ||
+          (_isLeafWetness && _wetMinutes(item.wetHours) == null)) {
         continue;
       }
 
       spots.add(
         FlSpot(
           i.toDouble(),
-          item.averageValue,
+          _isLeafWetness
+              ? ((_wetMinutes(item.wetHours) ?? 0) / 60.0)
+              : item.averageValue,
         ),
       );
     }
@@ -1443,9 +1635,9 @@ class _SensorHourlyReportPageState
     return _graphCard(
       title: widget.sensorName,
 
-      subTitle: weekly
-          ? 'Weekly Average Trend'
-          : 'Monthly Average Trend',
+      subTitle: _isLeafWetness
+          ? (weekly ? 'Weekly Total Wet Duration Trend' : 'Monthly Total Wet Duration Trend')
+          : (weekly ? 'Weekly Average Trend' : 'Monthly Average Trend'),
 
       child: LineChart(
         LineChartData(
@@ -1457,7 +1649,7 @@ class _SensorHourlyReportPageState
           minY: limits['min']!,
           maxY: limits['max']!,
 
-          gridData: FlGridData(
+          gridData: const FlGridData(
             show: true,
             drawVerticalLine: false,
           ),
@@ -1487,7 +1679,7 @@ class _SensorHourlyReportPageState
             AxisTitles(
               axisNameWidget:
               Text(
-                widget.unit,
+                _isLeafWetness ? 'HH:MM' : widget.unit,
               ),
 
               sideTitles:
@@ -1547,10 +1739,6 @@ class _SensorHourlyReportPageState
                         .shrink();
                   }
 
-                  // Weekly -> show every date.
-                  //
-                  // Monthly -> show every 5th date
-                  // + last date.
                   if (!weekly &&
                       index % 5 != 0 &&
                       index !=
@@ -1603,6 +1791,8 @@ class _SensorHourlyReportPageState
 
             touchTooltipData:
             LineTouchTooltipData(
+              fitInsideHorizontally: true,
+              fitInsideVertically: true,
               getTooltipItems:
                   (
                   touchedSpots,
@@ -1623,12 +1813,10 @@ class _SensorHourlyReportPageState
                     item =
                     sorted[index];
 
-                    // TOTAL REMOVED
                     return LineTooltipItem(
-                      '${_formatDate(item.date)}\n'
-                          'Avg: ${item.averageValue.toStringAsFixed(2)} ${widget.unit}\n'
-                          'Min: ${item.minValue.toStringAsFixed(2)} ${widget.unit}\n'
-                          'Max: ${item.maxValue.toStringAsFixed(2)} ${widget.unit}',
+                      _isLeafWetness
+                          ? '${_formatDate(item.date)}\nWet Duration: ${_wetDuration(item.wetHours)}'
+                          : '${_formatDate(item.date)}\nAvg: ${item.averageValue.toStringAsFixed(2)} ${widget.unit}',
                       const TextStyle(
                         color:
                         Colors.white,
@@ -1699,14 +1887,261 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // GRAPH CARD
-  // ============================================================
+  // =========================================================
+  // LEAF WETNESS - TODAY GRAPH (Design B)
+  // Step chart over coloured bands: Dry -> Slightly Dry ->
+  // Slightly Wet -> Wet. Higher line = wetter leaf.
+  // =========================================================
+
+  Widget _buildLeafWetnessTodayGraph() {
+    final Map<String, int> wetByHour = _hourlyWetMinutes(hourlyReport);
+
+    // hour -> display level (1..4)
+    final Map<int, int> levelByHour = {};
+    final Map<int, SensorHourReportGsm> itemByHour = {};
+    for (final item in hourlyReport) {
+      final int? h = int.tryParse(item.hour.split(':').first);
+      if (h == null) continue;
+      final int? level = _leafLevel(item.value);
+      if (level == null) continue;
+      levelByHour[h] = level;
+      itemByHour[h] = item;
+    }
+
+    if (levelByHour.isEmpty) {
+      return const Center(child: Text('No graph data available'));
+    }
+
+    final int lastHour = DateUtils.isSameDay(selectedDate, DateTime.now())
+        ? DateTime.now().hour
+        : 23;
+
+    // Each hour is drawn as a flat step from h to h+1.
+    // Missing hours break the line (no fake values).
+    final List<FlSpot> spots = [];
+    for (int h = 0; h <= lastHour; h++) {
+      final int? level = levelByHour[h];
+      if (level == null) continue;
+      spots.add(FlSpot(h.toDouble(), level.toDouble()));
+      final bool nextMissing = h == lastHour || levelByHour[h + 1] == null;
+      if (nextMissing) {
+        spots.add(FlSpot((h + 1).toDouble(), level.toDouble()));
+        spots.add(FlSpot.nullSpot);
+      }
+    }
+    if (spots.isNotEmpty && spots.last.isNull()) {
+      spots.removeLast();
+    }
+
+    bool isRealPoint(FlSpot spot) {
+      if (spot.isNull()) return false;
+      final int h = spot.x.toInt();
+      return spot.x == h.toDouble() && levelByHour[h] == spot.y.toInt();
+    }
+
+    return _graphCard(
+      title: widget.sensorName,
+      subTitle: DateFormat('dd MMM yyyy').format(selectedDate),
+      badge: 'Dry → Wet',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _leafLegend(),
+          const SizedBox(height: 6),
+          const Text(
+            'The line sits in the band the leaf was in. Higher = wetter. '
+                'Tap a point for details.',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: LineChart(
+              LineChartData(
+                minX: 0,
+                maxX: (lastHour + 1).toDouble(),
+                minY: 0.5,
+                maxY: 4.5,
+                gridData: const FlGridData(show: false),
+                borderData: _graphBorder(),
+                rangeAnnotations: RangeAnnotations(
+                  horizontalRangeAnnotations: List.generate(4, (i) {
+                    final int level = i + 1;
+                    return HorizontalRangeAnnotation(
+                      y1: level - 0.5,
+                      y2: level + 0.5,
+                      color: _leafLevelColors[level].withOpacity(0.18),
+                    );
+                  }),
+                ),
+                titlesData: FlTitlesData(
+                  topTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  rightTitles: const AxisTitles(
+                    sideTitles: SideTitles(showTitles: false),
+                  ),
+                  leftTitles: AxisTitles(
+                    sideTitles: SideTitles(
+                      showTitles: true,
+                      reservedSize: 92,
+                      interval: 0.5,
+                      getTitlesWidget: (value, meta) {
+                        final int level = value.round();
+                        if ((value - level).abs() > 0.01 ||
+                            level < 1 ||
+                            level > 4) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: _leafLevelColors[level],
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Flexible(
+                                child: Text(
+                                  _leafLevelNames[level],
+                                  style: const TextStyle(fontSize: 11),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  bottomTitles: _leafHourAxis(lastHour + 1),
+                ),
+                lineTouchData: LineTouchData(
+                  touchTooltipData: LineTouchTooltipData(
+                    fitInsideHorizontally: true,
+                    fitInsideVertically: true,
+                    getTooltipItems: (touchedSpots) {
+                      return touchedSpots.map((spot) {
+                        if (!isRealPoint(spot)) return null;
+                        final int h = spot.x.toInt();
+                        final item = itemByHour[h]!;
+                        final String time =
+                        (item.timeStamp != null && item.timeStamp!.isNotEmpty)
+                            ? item.timeStamp!
+                            : '${h.toString().padLeft(2, '0')}:00';
+                        return LineTooltipItem(
+                          '$time\n'
+                              '${_leafWetnessLabel(item.value)}\n'
+                              'Wet: ${_formatWetMinutes(wetByHour[item.hour])}',
+                          const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        );
+                      }).toList();
+                    },
+                  ),
+                ),
+                lineBarsData: [
+                  LineChartBarData(
+                    spots: spots,
+                    isCurved: false,
+                    isStepLineChart: true,
+                    lineChartStepData: LineChartStepData(
+                      stepDirection: LineChartStepData.stepDirectionForward,
+                    ),
+                    color: const Color(0xFF0F6E56),
+                    barWidth: 3,
+                    isStrokeCapRound: true,
+                    dotData: FlDotData(
+                      show: true,
+                      checkToShowDot: (spot, barData) => isRealPoint(spot),
+                      getDotPainter: (spot, percent, barData, index) {
+                        return FlDotCirclePainter(
+                          radius: 4.5,
+                          color: _leafLevelColors[spot.y.toInt()],
+                          strokeWidth: 2,
+                          strokeColor: Colors.white,
+                        );
+                      },
+                    ),
+                    belowBarData: BarAreaData(show: false),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  AxisTitles _leafHourAxis(int lastHour) {
+    return AxisTitles(
+      axisNameWidget: const Text('Hour', style: TextStyle(fontSize: 11)),
+      sideTitles: SideTitles(
+        showTitles: true,
+        reservedSize: 28,
+        interval: 1,
+        getTitlesWidget: (value, meta) {
+          if (value != value.roundToDouble()) {
+            return const SizedBox.shrink();
+          }
+          final int hour = value.toInt();
+          if (hour % 3 != 0 && hour != lastHour) {
+            return const SizedBox.shrink();
+          }
+          return Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '${(hour % 24).toString().padLeft(2, '0')}:00',
+              style: const TextStyle(fontSize: 9),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _leafLegend() {
+    return Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      children: List.generate(4, (i) {
+        final int level = i + 1;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: _leafLevelColors[level],
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              _leafLevelNames[level],
+              style: const TextStyle(fontSize: 12),
+            ),
+          ],
+        );
+      }),
+    );
+  }
 
   Widget _graphCard({
     required String title,
     required String subTitle,
     required Widget child,
+    String? badge,
   }) {
     return Padding(
       padding:
@@ -1785,7 +2220,7 @@ class _SensorHourlyReportPageState
                       ),
                     ),
                     child: Text(
-                      widget.unit,
+                      badge ?? (_isLeafWetness ? 'HH:MM' : widget.unit),
                       style:
                       const TextStyle(
                         color:
@@ -1812,15 +2247,11 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // GRAPH BORDER
-  // ============================================================
-
   FlBorderData _graphBorder() {
     return FlBorderData(
       show: true,
 
-      border: Border(
+      border: painting.Border(
         left: BorderSide(
           color:
           Colors.grey.shade300,
@@ -1836,10 +2267,6 @@ class _SensorHourlyReportPageState
       ),
     );
   }
-
-  // ============================================================
-  // Y LIMITS
-  // ============================================================
 
   Map<String, double> _calculateYLimits(
       double minValue,
@@ -1878,10 +2305,6 @@ class _SensorHourlyReportPageState
     };
   }
 
-  // ============================================================
-  // TODAY TABLE
-  // ============================================================
-
   Widget _buildHourlyTable() {
     if (hourlyReport.isEmpty) {
       return const Center(
@@ -1891,133 +2314,180 @@ class _SensorHourlyReportPageState
       );
     }
 
-    return Padding(
-      padding:
-      const EdgeInsets.all(12),
+    final wetByHour = _isLeafWetness
+        ? _hourlyWetMinutes(hourlyReport)
+        : <String, int>{};
+    final latestWetReport = hourlyReport.where((item) => _wetMinutes(item.wetHours) != null).toList()
+      ..sort((a, b) => a.hour.compareTo(b.hour));
+    final String todayWetDuration = wetByHour.isEmpty
+        ? 'NA'
+        : _formatWetMinutes(wetByHour.values.fold<int>(0, (a, b) => a + b));
 
-      child: Card(
-        elevation: 2,
-
-        shape:
-        RoundedRectangleBorder(
-          borderRadius:
-          BorderRadius.circular(12),
-        ),
-
-        clipBehavior:
-        Clip.antiAlias,
-
-        child: DataTable2(
-          columnSpacing: 12,
-          horizontalMargin: 12,
-          minWidth: 700,
-          headingRowHeight: 50,
-
-          headingRowColor:
-          MaterialStateProperty.all(
-            Colors.teal,
-          ),
-
-          columns: const [
-            DataColumn2(
-              label:
-              _TableHeader('Hour'),
-              fixedWidth: 80,
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Value'),
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Min'),
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Max'),
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Avg'),
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Status'),
-            ),
-          ],
-
-          rows: hourlyReport.map(
-                (item) {
-              return DataRow(
-                cells: [
-                  DataCell(
-                    Text(
-                      item.hour,
-                      style:
-                      const TextStyle(
-                        fontWeight:
-                        FontWeight.w600,
+    return Column(
+      children: [
+        if (_isLeafWetness)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Card(
+              color: Colors.teal.shade50,
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Leaf Wetness Duration Total',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF004D40),
+                        fontSize: 13,
                       ),
                     ),
-                  ),
-
-                  DataCell(
                     Text(
-                      item.value == 'NA'
-                          ? 'NA'
-                          : '${item.value} ${widget.unit}',
+                      todayWetDuration,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.teal.shade700,
+                        fontSize: 15,
+                      ),
                     ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Card(
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: DataTable2(
+                columnSpacing: 12,
+                horizontalMargin: 12,
+                minWidth: 700,
+                headingRowHeight: 50,
+                headingRowColor: WidgetStateProperty.all(
+                  Colors.teal,
+                ),
+                columns: _isLeafWetness
+                    ? const [
+                  DataColumn2(
+                    label: _TableHeader('Date/Time'),
+                    size: ColumnSize.L,
                   ),
-
-                  DataCell(
-                    Text(
-                      item.minValue == 'NA'
-                          ? 'NA'
-                          : '${item.minValue} ${widget.unit}',
-                    ),
+                  DataColumn2(
+                    label: _TableHeader('Leaf Wetness'),
                   ),
-
-                  DataCell(
-                    Text(
-                      item.maxValue == 'NA'
-                          ? 'NA'
-                          : '${item.maxValue} ${widget.unit}',
-                    ),
+                  DataColumn2(
+                    label: _TableHeader('Wet Duration (HH:mm)'),
                   ),
-
-                  DataCell(
-                    Text(
-                      item.averageValue ==
-                          'NA'
-                          ? 'NA'
-                          : '${item.averageValue} ${widget.unit}',
-                    ),
+                ]
+                    : const [
+                  DataColumn2(
+                    label: _TableHeader('Hour'),
+                    fixedWidth: 80,
                   ),
-
-                  DataCell(
-                    _statusWidget(
-                      item.errorCode,
-                    ),
+                  DataColumn2(
+                    label: _TableHeader('Value'),
+                  ),
+                  DataColumn2(
+                    label: _TableHeader('Min'),
+                  ),
+                  DataColumn2(
+                    label: _TableHeader('Max'),
+                  ),
+                  DataColumn2(
+                    label: _TableHeader('Avg'),
+                  ),
+                  DataColumn2(
+                    label: _TableHeader('Status'),
                   ),
                 ],
-              );
-            },
-          ).toList(),
+                rows: hourlyReport.map(
+                      (item) {
+                    if (_isLeafWetness) {
+                      return DataRow(
+                        cells: [
+                          DataCell(
+                            Text(
+                              _formatHourlyDateTime(selectedDate, item.hour),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(_leafWetnessLabel(item.value)),
+                          ),
+                          DataCell(
+                            Text(_formatWetMinutes(wetByHour[item.hour])),
+                          ),
+                        ],
+                      );
+                    }
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            item.hour,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.value == 'NA'
+                                ? 'NA'
+                                : '${item.value} ${widget.unit}',
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.minValue == 'NA'
+                                ? 'NA'
+                                : '${item.minValue} ${widget.unit}',
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.maxValue == 'NA'
+                                ? 'NA'
+                                : '${item.maxValue} ${widget.unit}',
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.averageValue ==
+                                'NA'
+                                ? 'NA'
+                                : '${item.averageValue} ${widget.unit}',
+                          ),
+                        ),
+                        DataCell(
+                          _statusWidget(
+                            item.errorCode,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ).toList(),
+              ),
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
-
-  // ============================================================
-  // WEEKLY / MONTHLY TABLE
-  //
-  // TOTAL REMOVED
-  // ============================================================
 
   Widget _buildDailyTable() {
     if (dailyReport.isEmpty) {
@@ -2028,111 +2498,204 @@ class _SensorHourlyReportPageState
       );
     }
 
-    return Padding(
-      padding:
-      const EdgeInsets.all(12),
+    final latestWetDays = dailyReport.where((item) => _wetMinutes(item.wetHours) != null).toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    final String periodWetDuration =
+    _formatWetMinutes(_periodWetTotalMinutes(dailyReport));
 
-      child: Card(
-        elevation: 2,
-
-        shape:
-        RoundedRectangleBorder(
-          borderRadius:
-          BorderRadius.circular(12),
-        ),
-
-        clipBehavior:
-        Clip.antiAlias,
-
-        child: DataTable2(
-          columnSpacing: 12,
-          horizontalMargin: 12,
-          minWidth: 700,
-          headingRowHeight: 50,
-
-          headingRowColor:
-          MaterialStateProperty.all(
-            Colors.teal,
+    return Column(
+      children: [
+        if (_isLeafWetness)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Card(
+              color: Colors.teal.shade50,
+              elevation: 1,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Leaf Wetness Duration Total',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF004D40),
+                        fontSize: 13,
+                      ),
+                    ),
+                    Text(
+                      periodWetDuration,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: Colors.teal.shade700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-
-          columns: const [
-            DataColumn2(
-              label:
-              _TableHeader('Date'),
-              size: ColumnSize.L,
-            ),
-
-
-
-            DataColumn2(
-              label:
-              _TableHeader('Average'),
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Min'),
-            ),
-
-            DataColumn2(
-              label:
-              _TableHeader('Max'),
-            ),
-          ],
-
-          rows: dailyReport.map(
-                (item) {
-              return DataRow(
-                cells: [
-                  DataCell(
-                    Text(
-                      _formatDate(
-                        item.date,
-                      ),
-                      style:
-                      const TextStyle(
-                        fontWeight:
-                        FontWeight.w600,
-                      ),
-                    ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Card(
+              elevation: 2,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: DataTable2(
+                columnSpacing: 12,
+                horizontalMargin: 12,
+                minWidth: 700,
+                headingRowHeight: 50,
+                headingRowColor: WidgetStateProperty.all(
+                  Colors.teal,
+                ),
+                columns: _isLeafWetness
+                    ? const [
+                  DataColumn2(
+                    label: _TableHeader('Date'),
+                    size: ColumnSize.L,
                   ),
-
-
-                  DataCell(
-                    Text(
-                      item.validHours == 0
-                          ? 'NA'
-                          : '${item.averageValue.toStringAsFixed(2)} ${widget.unit}',
-                    ),
+                  DataColumn2(
+                    label: _TableHeader('Wet Duration (HH:mm)'),
                   ),
-
-                  DataCell(
-                    Text(
-                      item.validHours == 0
-                          ? 'NA'
-                          : '${item.minValue.toStringAsFixed(2)} ${widget.unit}',
-                    ),
+                ]
+                    : const [
+                  DataColumn2(
+                    label: _TableHeader('Date'),
+                    size: ColumnSize.L,
                   ),
-
-                  DataCell(
-                    Text(
-                      item.validHours == 0
-                          ? 'NA'
-                          : '${item.maxValue.toStringAsFixed(2)} ${widget.unit}',
-                    ),
+                  DataColumn2(
+                    label: _TableHeader('Average'),
+                  ),
+                  DataColumn2(
+                    label: _TableHeader('Min'),
+                  ),
+                  DataColumn2(
+                    label: _TableHeader('Max'),
                   ),
                 ],
-              );
-            },
-          ).toList(),
+                rows: dailyReport.map(
+                      (item) {
+                    if (_isLeafWetness) {
+                      return DataRow(
+                        cells: [
+                          DataCell(
+                            Text(
+                              _formatDate(
+                                item.date,
+                              ),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Text(
+                              item.validHours == 0
+                                  ? 'NA'
+                                  : _wetDuration(item.wetHours),
+                            ),
+                          ),
+                        ],
+                      );
+                    }
+                    return DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            _formatDate(
+                              item.date,
+                            ),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.validHours == 0
+                                ? 'NA'
+                                : '${item.averageValue.toStringAsFixed(2)} ${widget.unit}',
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.validHours == 0
+                                ? 'NA'
+                                : '${item.minValue.toStringAsFixed(2)} ${widget.unit}',
+                          ),
+                        ),
+                        DataCell(
+                          Text(
+                            item.validHours == 0
+                                ? 'NA'
+                                : '${item.maxValue.toStringAsFixed(2)} ${widget.unit}',
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ).toList(),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatHourlyDateTime(DateTime date, String hourStr) {
+    try {
+      final parts = hourStr.split(':');
+      final h = int.tryParse(parts[0]) ?? 0;
+      final m = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+      final dt = DateTime(date.year, date.month, date.day, h, m);
+      return DateFormat('d MMM yy, h:mm a').format(dt);
+    } catch (_) {
+      return '${DateFormat('d MMM yy').format(date)}, $hourStr';
+    }
+  }
+
+  Widget _buildLeafStatusBadge(String valStr) {
+    final double val = double.tryParse(valStr) ?? 0;
+    final String text;
+    final Color color;
+    if (val < 10) {
+      text = 'Dry';
+      color = Colors.red.shade700;
+    } else if (val < 30) {
+      text = 'Slightly Wet';
+      color = Colors.orange.shade700;
+    } else {
+      text = 'Wet';
+      color = Colors.green.shade700;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.15),
+        borderRadius: BorderRadius.circular(12),
+        border: painting.Border.all(color: color.withOpacity(0.3)),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontWeight: FontWeight.bold,
+          fontSize: 11,
         ),
       ),
     );
   }
-
-  // ============================================================
-  // FORMAT DATE
-  // ============================================================
 
   String _formatDate(
       String value,
@@ -2154,10 +2717,6 @@ class _SensorHourlyReportPageState
       return value;
     }
   }
-
-  // ============================================================
-  // STATUS
-  // ============================================================
 
   Widget _statusWidget(
       String code,
@@ -2189,9 +2748,9 @@ class _SensorHourlyReportPageState
         color.withOpacity(0.08),
 
         borderRadius:
-        BorderRadius.circular(20),
+        BorderRadius.circular(16),
 
-        border: Border.all(
+        border: painting.Border.all(
           color:
           color.withOpacity(0.20),
         ),
@@ -2209,10 +2768,6 @@ class _SensorHourlyReportPageState
     );
   }
 
-  // ============================================================
-  // ERROR
-  // ============================================================
-
   void _showError(
       String message,
       ) {
@@ -2223,10 +2778,6 @@ class _SensorHourlyReportPageState
     );
   }
 }
-
-// ============================================================
-// TABLE HEADER
-// ============================================================
 
 class _TableHeader
     extends StatelessWidget {

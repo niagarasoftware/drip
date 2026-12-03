@@ -2,14 +2,11 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:oro_drip_irrigation/modules/Preferences/view/preference_main_screen.dart';
-import 'package:oro_drip_irrigation/views/customer/widgets/user_manual_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../../../Screens/Dealer/controllerverssionupdate.dart';
 import '../../../Screens/planning/FactoryReset.dart';
 import '../../../cropAdvisory/view/crop_list_screen.dart';
-import '../../../cropAdvisory/view/getUserInformationScreen.dart';
 import '../../../flavors.dart';
 import '../../../models/customer/site_model.dart';
 import '../../../modules/PumpController/view/node_settings.dart';
@@ -20,8 +17,10 @@ import '../../../modules/open_ai/view/open_ai_screen.dart';
 import '../../../providers/user_provider.dart';
 import '../../../repository/repository.dart';
 import '../../../services/http_service.dart';
+import '../../../user_manual_stub.dart';
 import '../../../utils/constants.dart';
 import '../../../utils/enums.dart';
+import '../../../utils/helpers/mqtt_status_indicator.dart';
 import '../../../utils/helpers/screen_helper.dart';
 import '../../../utils/routes.dart';
 import '../../../utils/shared_preferences_helper.dart';
@@ -37,10 +36,8 @@ List<Widget> appBarActions(
   MasterControllerModel master,
   bool isNarrow,
 ) {
-  final loggedInUser =
-      Provider.of<UserProvider>(context, listen: false).loggedInUser;
-  final viewedCustomer =
-      Provider.of<UserProvider>(context, listen: false).viewedCustomer;
+  final loggedInUser = Provider.of<UserProvider>(context, listen: false).loggedInUser;
+  final viewedCustomer = Provider.of<UserProvider>(context, listen: false).viewedCustomer;
 
   final isGem = [...AppConstants.gemModelList, ...AppConstants.ecoGemModelList]
       .contains(master.modelId);
@@ -49,6 +46,8 @@ List<Widget> appBarActions(
     return [
       _buildProgramRunningIcon(vm),
       const SizedBox(width: 8),
+      const MqttStatusIndicator(),
+      const SizedBox(width: 10),
       AlarmButton(
         alarmPayload: vm.alarmDL,
         deviceID: master.deviceId,
@@ -84,6 +83,8 @@ List<Widget> appBarActions(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           _buildProgramRunningIcon(vm),
+          const SizedBox(width: 10),
+          const MqttStatusIndicator(),
           const SizedBox(width: 10),
           if (vm.lineLiveMessage.isNotEmpty && master.irrigationLine.length > 1)
             _buildPauseResumeButton(context, vm),
@@ -212,12 +213,15 @@ Widget _buildHelpMenu(
 
                   if (master.userManualLink?.isNotEmpty == true) {
                     final pdfUrl = AppConstants.buildUserManualUrl(master.userManualLink);
+                    print("pdfUrl:$pdfUrl");
+
+
 
                     if (pdfUrl.isNotEmpty) {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => UserManualScreen(pdfUrl: pdfUrl),
+                          builder: (_) => UserManualWeb(pdfUrl: pdfUrl),
                         ),
                       );
                     }
@@ -244,11 +248,11 @@ Widget _buildHelpMenu(
                         context,
                         MaterialPageRoute(
                             builder: (context) => ResetVerssion(
-                                  userId:
-                                      vm.mySiteList.data[vm.sIndex].customerId,
+                                  userId: vm.mySiteList.data[vm.sIndex].customerId,
                                   controllerId: master.controllerId,
                                   deviceID: master.deviceId,
                               modeID: vm.mySiteList.data[vm.sIndex].master[vm.mIndex].modelId,
+                              createUser: loggedUser.id,
                                 )),
                       );
                     } else {
@@ -262,6 +266,7 @@ Widget _buildHelpMenu(
                           ? 'Agritel@321'
                           : 'Oro@321',
                           vm.mySiteList.data[vm.sIndex].customerId,
+                          loggedUser.id,
                           master.controllerId,
                           master.deviceId,
                           vm.mySiteList.data[vm.sIndex].master[vm.mIndex].modelId,
@@ -286,7 +291,7 @@ Widget _buildHelpMenu(
                                   userId:
                                       vm.mySiteList.data[vm.sIndex].customerId,
                                   controllerId: master.controllerId,
-                                  deviceID: master.deviceId,
+                                  deviceID: master.deviceId, createUser: loggedUser.id,
                                 )),
                       );
                     } else {
@@ -294,6 +299,7 @@ Widget _buildHelpMenu(
                           context,
                           'Oro@321',
                           vm.mySiteList.data[vm.sIndex].customerId,
+                          loggedUser.id,
                           master.controllerId,
                           master.deviceId,
                           vm.mySiteList.data[vm.sIndex].master[vm.mIndex].modelId,
@@ -542,7 +548,7 @@ Widget _buildNonGemActions(BuildContext context, dynamic master,
   );
 }
 
-void showPasswordDialog(BuildContext context, correctPassword, userId,
+void showPasswordDialog(BuildContext context, correctPassword, userId,createuserID,
     controllerID, imeiNumber,modeID, type)
 {
   final TextEditingController passwordController = TextEditingController();
@@ -587,7 +593,7 @@ void showPasswordDialog(BuildContext context, correctPassword, userId,
                                   userId: userId,
                                   controllerId: controllerID,
                                   deviceID: imeiNumber,
-                              modeID: modeID,
+                              modeID: modeID, createUser: createuserID,
                                 )),
                       );
                     } else if (type == 2) {
@@ -597,7 +603,8 @@ void showPasswordDialog(BuildContext context, correctPassword, userId,
                           builder: (context) => ResetAccumalationScreen(
                               userId: userId,
                               controllerId: controllerID,
-                              deviceID: imeiNumber),
+                              deviceID: imeiNumber,
+                            createUser: createuserID),
                         ),
                       );
                     }

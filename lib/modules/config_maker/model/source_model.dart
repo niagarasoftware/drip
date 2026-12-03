@@ -10,11 +10,15 @@ class SourceModel {
   double bottomFloatForInletPump;
   double topFloatForOutletPump;
   double bottomFloatForOutletPump;
+  double nutrient;
+  double tankCapacity;
   List<double> inletPump;
   List<double> outletPump;
   List<double> aerator;
   List<double> valves;
   List<double> outletValves;
+  List<double> inletTankValve;
+  List<double> outletTankValve;
   List<double> agitator;
 
   SourceModel({
@@ -26,11 +30,15 @@ class SourceModel {
     this.bottomFloatForInletPump = 0.0,
     this.topFloatForOutletPump = 0.0,
     this.bottomFloatForOutletPump = 0.0,
+    this.nutrient = 0.0,
+    this.tankCapacity = 0.0,
     required this.inletPump,
     required this.outletPump,
     required this.aerator,
     required this.valves,
     required this.outletValves,
+    required this.inletTankValve,
+    required this.outletTankValve,
     required this.agitator,
   });
 
@@ -39,6 +47,8 @@ class SourceModel {
     outletPump = outletPump.where((objectId) => !objectIdToBeDeleted.contains(objectId)).toList();
     valves = valves.where((objectId) => !objectIdToBeDeleted.contains(objectId)).toList();
     outletValves = outletValves.where((objectId) => !objectIdToBeDeleted.contains(objectId)).toList();
+    inletTankValve = inletTankValve.where((objectId) => !objectIdToBeDeleted.contains(objectId)).toList();
+    outletTankValve = outletTankValve.where((objectId) => !objectIdToBeDeleted.contains(objectId)).toList();
     agitator = agitator.where((objectId) => !objectIdToBeDeleted.contains(objectId)).toList();
     level = objectIdToBeDeleted.contains(level) ? 0.0 : level;
     outletWaterMeter = objectIdToBeDeleted.contains(outletWaterMeter) ? 0.0 : outletWaterMeter;
@@ -60,11 +70,15 @@ class SourceModel {
         bottomFloatForInletPump: intOrDoubleValidate(data['bottomFloatForInletPump'] ?? 0.0),
         topFloatForOutletPump: intOrDoubleValidate(data['topFloatForOutletPump'] ?? 0.0),
         bottomFloatForOutletPump: intOrDoubleValidate(data['bottomFloatForOutletPump'] ?? 0.0),
+        nutrient: intOrDoubleValidate(data['nutrient'] ?? 0.0),
+        tankCapacity: intOrDoubleValidate(data['tankCapacity'] ?? 0.0),
         inletPump: (data['inletPump'] as List<dynamic>).map((sNo) => sNo as double).toList(),
         outletPump: (data['outletPump'] as List<dynamic>).map((sNo) => sNo as double).toList(),
         aerator: data['aerator'] != null ?  (data['aerator'] as List<dynamic>).map((sNo) => sNo as double).toList() : [],
         valves: (data['valves'] as List<dynamic>).map((sNo) => sNo as double).toList(),
         outletValves: data['outletValves'] != null ? (data['outletValves'] as List<dynamic>).map((sNo) => sNo as double).toList() : [],
+        inletTankValve: data['inletTankValve'] != null ? (data['inletTankValve'] as List<dynamic>).map((sNo) => sNo as double).toList() : [],
+        outletTankValve: data['outletTankValve'] != null ? (data['outletTankValve'] as List<dynamic>).map((sNo) => sNo as double).toList() : [],
         agitator: data['agitator'] != null ? (data['agitator'] as List<dynamic>).map((sNo) => sNo as double).toList() : [],
     );
   }
@@ -79,11 +93,15 @@ class SourceModel {
       'bottomFloatForInletPump' : bottomFloatForInletPump,
       'topFloatForOutletPump' : topFloatForOutletPump,
       'bottomFloatForOutletPump' : bottomFloatForOutletPump,
+      'nutrient' : nutrient,
+      'tankCapacity' : tankCapacity,
       'inletPump' : inletPump,
       'outletPump' : outletPump,
       'aerator' : aerator,
       'valves' : valves,
       'outletValves' : outletValves,
+      'inletTankValve' : inletTankValve,
+      'outletTankValve' : outletTankValve,
       'agitator' : agitator,
     });
     return commonInfo;

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:oro_drip_irrigation/modules/config_maker/model/ec_model.dart';
 import 'package:oro_drip_irrigation/modules/config_maker/repository/config_maker_repository.dart';
 import 'package:oro_drip_irrigation/utils/constants.dart';
+import 'package:oro_drip_irrigation/view_models/create_account_view_model.dart';
 import '../model/channel_config_model.dart';
 import '../model/device_model.dart';
 import '../model/device_object_model.dart';
@@ -12,6 +13,7 @@ import '../model/fertigation_model.dart';
 import '../model/filtration_model.dart';
 import '../model/irrigation_line_model.dart';
 import '../model/moisture_model.dart';
+import '../model/nutrient_model.dart';
 import '../model/ph_model.dart';
 import '../model/pressure_model.dart';
 import '../model/pump_model.dart';
@@ -30,13 +32,13 @@ class ConfigMakerProvider extends ChangeNotifier{
     0 : 'Source Configuration',
     1 : 'Pump Configuration',
     2 : 'Filtration Configuration',
-    3 : 'Fertilization Configuration',
-    4 : 'Moisture Configuration',
-    5 : 'Ec Configuration',
-    6 : 'Ph Configuration',
-    7 : 'Pressure Configuration',
-    8 : 'Valve Configuration',
-    9 : 'Channel Configuration',
+    3 : 'Channel Configuration',
+    4 : 'Fertilization Configuration',
+    5 : 'Moisture Configuration',
+    6 : 'Ec Configuration',
+    7 : 'Ph Configuration',
+    8 : 'Pressure Configuration',
+    9 : 'Valve Configuration',
     10 : 'Line Configuration',
   };
   int selectedConfigurationTab = 0;
@@ -47,13 +49,13 @@ class ConfigMakerProvider extends ChangeNotifier{
     0 : AppConstants.sourceObjectId,
     1 : AppConstants.pumpObjectId,
     2 : AppConstants.filterSiteObjectId,
-    3 : AppConstants.fertilizerSiteObjectId,
-    4 : AppConstants.moistureObjectId,
-    5 : AppConstants.ecObjectId,
-    6 : AppConstants.phObjectId,
-    7 : AppConstants.pressureSensorObjectId,
-    8 : AppConstants.valveObjectId,
-    9 : AppConstants.channelObjectId,
+    3 : AppConstants.channelObjectId,
+    4 : AppConstants.fertilizerSiteObjectId,
+    5 : AppConstants.moistureObjectId,
+    6 : AppConstants.ecObjectId,
+    7 : AppConstants.phObjectId,
+    8 : AppConstants.pressureSensorObjectId,
+    9 : AppConstants.valveObjectId,
     10 : AppConstants.irrigationLineObjectId,
   };
   SelectionMode selectedSelectionMode = SelectionMode.auto;
@@ -82,6 +84,7 @@ class ConfigMakerProvider extends ChangeNotifier{
   List<EcModel> ec = [];
   List<PhModel> ph = [];
   List<IrrigationLineModel> line = [];
+  List<NutrientCategoryModel> nutrients = [];
   List<dynamic> productStock = [];
 
   void updateRangeMode(bool value){
@@ -121,6 +124,7 @@ class ConfigMakerProvider extends ChangeNotifier{
     ec.clear();
     ph.clear();
     line.clear();
+    nutrients.clear();
     selectedSelectionMode = SelectionMode.auto;
     selectedConnectionNo = 0;
     selectedType = '';
@@ -133,8 +137,11 @@ class ConfigMakerProvider extends ChangeNotifier{
     serialNumber = 0;
     notifyListeners();
   }
-
+// from line 142 to 144 newly added for the issue faced on config maker payload updating for different sites.
   void reInitialize(){
+    masterData = {};
+    configMakerDataFromHttp = {};
+    defaultDataFromHttp = {};
     listOfSampleObjectModel.clear();
     listOfObjectModelConnection.clear();
     listOfDeviceModel.clear();
@@ -151,6 +158,7 @@ class ConfigMakerProvider extends ChangeNotifier{
     ec.clear();
     ph.clear();
     line.clear();
+    nutrients.clear();
     selectedSelectionMode = SelectionMode.auto;
     selectedConnectionNo = 0;
     selectedType = '';
@@ -291,11 +299,17 @@ class ConfigMakerProvider extends ChangeNotifier{
       if (kDebugMode) {
         print('jsonData : $jsonData');
       }
-      Map<String, dynamic> defaultData = jsonData['data']['default'];
-      Map<String, dynamic> configMakerData = jsonData['data']['configMaker'];
+      Map<String, dynamic> defaultData = jsonData['data'] != null ? (jsonData['data']['default'] ?? {}) : {};
+      Map<String, dynamic> configMakerData = jsonData['data'] != null ? (jsonData['data']['configMaker'] ?? {}) : {};
       configMakerDataFromHttp = configMakerData;
       defaultDataFromHttp = defaultData;
       masterData = masterDataFromSiteConfigure;
+
+      if (defaultData.containsKey('nutrients') && defaultData['nutrients'] != null) {
+        nutrients = (defaultData['nutrients'] as List<dynamic>)
+            .map((e) => NutrientCategoryModel.fromJson(e as Map<String, dynamic>))
+            .toList();
+      }
 
       /* hardcoded for pushing master to deviceList*/
       if(![...AppConstants.gemModelList, ...AppConstants.omsGemList].contains(masterDataFromSiteConfigure['modelId'])){
@@ -429,7 +443,7 @@ class ConfigMakerProvider extends ChangeNotifier{
         for(var i in listOfGeneratedObject){
           if(i.objectId == AppConstants.channelObjectId){
             channelConfig.add(
-              ChannelConfigModel(commonDetails: i, dosingMeter: 0.0, source: [])
+              ChannelConfigModel(commonDetails: i, dosingMeter: 0.0, outletTankValve: [])
             );
           }
         }
@@ -517,7 +531,8 @@ class ConfigMakerProvider extends ChangeNotifier{
               objName = object.objectName;
             }
             int increment = start+1;
-            String stringDecimalNo = '${object.objectId}.${increment < 100 ? '0' : ''}${increment < 10 ? '0' : ''}${start+1}';
+            String stringDecimalNo = '${object.objectId}.${increment.toString().padLeft(3, '0')}';
+            print(double.parse(stringDecimalNo));
             DeviceObjectModel deviceObjectModel = DeviceObjectModel(
               objectId: object.objectId,
               objectName: object.objectName,
@@ -543,7 +558,7 @@ class ConfigMakerProvider extends ChangeNotifier{
               );
             }else if(deviceObjectModel.objectId == AppConstants.sourceObjectId){
               source.add(
-                  SourceModel(commonDetails: deviceObjectModel, inletPump: [], outletPump: [], aerator: [], valves: [], outletValves: [], agitator: [],)
+                  SourceModel(commonDetails: deviceObjectModel, inletPump: [], outletPump: [], aerator: [], valves: [], outletValves: [], agitator: [], inletTankValve: [], outletTankValve: [], tankCapacity: 0.0)
               );
             }else if(deviceObjectModel.objectId == AppConstants.pumpObjectId){
               pump.add(
@@ -559,7 +574,7 @@ class ConfigMakerProvider extends ChangeNotifier{
               );
             }else if(deviceObjectModel.objectId == AppConstants.channelObjectId){
               channelConfig.add(
-                  ChannelConfigModel(commonDetails: deviceObjectModel, dosingMeter: 0.0, source: [])
+                  ChannelConfigModel(commonDetails: deviceObjectModel, dosingMeter: 0.0, outletTankValve: [])
               );
             }else if(deviceObjectModel.objectId == AppConstants.pressureSensorObjectId){
               pressureSensor.add(
@@ -1102,9 +1117,9 @@ class ConfigMakerProvider extends ChangeNotifier{
   void updateSelectionInChannel(double sNo, int objectId){
     for(var ch in channelConfig){
       if(ch.commonDetails.sNo == sNo){
-        if(objectId == AppConstants.sourceObjectId){
-          ch.source.clear();
-          ch.source.addAll(listOfSelectedSno);
+        if(objectId == AppConstants.tankValveObjectId){
+          ch.outletTankValve.clear();
+          ch.outletTankValve.addAll(listOfSelectedSno);
         }
         listOfSelectedSno.clear();
       }
@@ -1191,7 +1206,7 @@ class ConfigMakerProvider extends ChangeNotifier{
     List<String> pumpPayload = [];
 
     for (var i = 0; i < pump.length; i++) {
-      bool pumpIsConnected = listOfGeneratedObject.any((object) => object.sNo == pump[i].commonDetails.sNo && object.connectionNo != null);
+      bool pumpIsConnected = listOfGeneratedObject.any((object) => object.sNo == pump[i].commonDetails.sNo && object.connectionNo != null && object.controllerId != null);
       var pumpModelObject = pump[i];
       var relatedSources = source.where((e) => e.inletPump.contains(pumpModelObject.commonDetails.sNo) || e.outletPump.contains(pumpModelObject.commonDetails.sNo)).toList();
       if(pumpIsConnected){
@@ -1310,12 +1325,14 @@ class ConfigMakerProvider extends ChangeNotifier{
     for(var i = 0;i < fertilization.length;i++){
       var fertilizerSite = fertilization[i];
       for(var injector = 0;injector < fertilizerSite.channel.length;injector++){
+        var currentInjector = fertilizerSite.channel[injector];
+        var matchedChannel = channelConfig.firstWhereOrNull((c) => c.commonDetails.sNo == currentInjector.sNo);
         fertilizerInjectorPayload.add({
-          "S_No": fertilizerSite.channel[injector].sNo,
+          "S_No": currentInjector.sNo,
           "FertilizerSite": fertilizerSite.commonDetails.sNo,
           "InjectorNumber": injector + 1,
-          "FertilizationMeter": '',
-          "LevelSensor": '',
+          "FertilizationMeter": matchedChannel != null ? serialNoOrEmpty(matchedChannel.dosingMeter) : '',
+          "LevelSensor": serialNoOrEmpty(currentInjector.level),
         }.entries.map((e) => e.value).join(","));
       }
 
@@ -1334,6 +1351,29 @@ class ConfigMakerProvider extends ChangeNotifier{
       }.entries.map((e) => e.value).join(","));
     }
     return moisturePayload.join(";");
+  }
+
+  String getTankValvePayload() {
+    List<dynamic> tankValvePayload = [];
+    List<DeviceObjectModel> tankValveList = listOfGeneratedObject.where((e) => e.objectId == AppConstants.tankValveObjectId && e.controllerId != null).toList();
+    for(var tankValve in tankValveList){
+      SourceModel? sumpSource = source.firstWhereOrNull(
+            (e) => e.outletTankValve.contains(tankValve.sNo),
+      );
+      SourceModel? tankSource = source.firstWhereOrNull(
+            (e) => e.inletTankValve.contains(tankValve.sNo),
+      );
+      tankValvePayload.add({
+        "S_No": tankValve.sNo,
+        "SumpTankLevel": sumpSource == null ? '' : serialNoOrEmpty(sumpSource.level),
+        "TopTankLevel": tankSource == null ? '' : serialNoOrEmpty(tankSource.level),
+        "TopTankFloatHigh": tankSource == null ? '' : serialNoOrEmpty(tankSource.topFloatForInletPump),
+        "TopTankFloatLow": tankSource == null ? '' : serialNoOrEmpty(tankSource.bottomFloatForInletPump),
+        "SumpTankFloatHigh": sumpSource == null ? '' : serialNoOrEmpty(sumpSource.topFloatForOutletPump),
+        "SumpTankFloatLow": sumpSource == null ? '' : serialNoOrEmpty(sumpSource.bottomFloatForOutletPump),
+      }.entries.map((e) => e.value).join(","));
+    }
+    return tankValvePayload.join(";");
   }
 
   String getValveConfigPayload() {
@@ -1522,7 +1562,8 @@ class ConfigMakerProvider extends ChangeNotifier{
         "WaterMeter": serialNoOrEmpty(lineModelObject.waterMeter),
         "Agitator" : '',
         "PowerSupplyFeedbackInput" : serialNoOrEmpty(lineModelObject.powerSupply),
-        "Name" : lineModelObject.commonDetails.name
+        "Name" : lineModelObject.commonDetails.name,
+        "Valve" : lineModelObject.valve.join('_')
       }.entries.map((e) => e.value).toList().join(','));
     }
     return irrigationLinePayload.join(";");
@@ -1898,6 +1939,17 @@ class ConfigMakerProvider extends ChangeNotifier{
     return listOfSampleObjectModel.every(
       (object) => object.count == null || object.count == '' || object.count == '0',
     );
+  }
+
+  NutrientModel? getNutrientBySNo(double sNo) {
+    for (var category in nutrients) {
+      for (var nutrient in category.list) {
+        if (nutrient.sNo == sNo) {
+          return nutrient;
+        }
+      }
+    }
+    return null;
   }
 
   String? validateGemConfiguration() {

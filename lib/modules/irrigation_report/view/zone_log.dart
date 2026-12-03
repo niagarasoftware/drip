@@ -1,13 +1,21 @@
-import 'dart:convert';
+﻿import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:linked_scroll_controller/linked_scroll_controller.dart';
+import 'package:syncfusion_flutter_charts/charts.dart';
+import 'package:syncfusion_flutter_datepicker/datepicker.dart';
+import '../../../Widgets/custom_buttons.dart';
 import '../../../models/customer/site_model.dart';
 import '../../SystemDefinitions/widgets/custom_snack_bar.dart';
 import '../repository/irrigation_repository.dart';
 import 'zone_log_exporter_stub.dart'
     if (dart.library.html) 'zone_log_exporter_web.dart';
+import '../../../utils/constants.dart';
+import '../../Logs/repository/log_repos.dart';
+import '../../Logs/model/motor_data_hourly.dart';
+import '../../../services/http_service.dart';
 
 class ZoneLogEntry {
   final int no;
@@ -53,23 +61,66 @@ class ZoneLogEntry {
   String get endReason => '-';
 }
 
+String _formatQuantity(num val, {bool withUnit = true}) {
+  if (val <= 0) return '-';
+  num rounded = num.parse(val.toStringAsFixed(2));
+  String numStr =
+      (rounded % 1 == 0) ? "${rounded.toInt()}" : rounded.toStringAsFixed(2);
+  return withUnit ? "$numStr L" : numStr;
+}
+
+class SequenceRunEntry {
+  final String actualStartTime;
+  final String actualEndTime;
+  final String plannedDurationQty;
+  final int durationCompletedSeconds;
+  final num quantityCompleted;
+
+  SequenceRunEntry({
+    this.actualStartTime = '-',
+    this.actualEndTime = '-',
+    this.plannedDurationQty = '-',
+    this.durationCompletedSeconds = 0,
+    this.quantityCompleted = 0,
+  });
+
+  String get durationCompletedStr => durationCompletedSeconds > 0
+      ? SequenceDayData._formatSecondsToHMS(durationCompletedSeconds)
+      : '-';
+
+  String get quantityCompletedStr => _formatQuantity(quantityCompleted);
+}
+
 class SequenceDayData {
   int durationQtySeconds;
   int durationCompletedSeconds;
-  int quantityCompleted;
+  num quantityCompleted;
   bool hasRun;
+  String actualStartTime;
+  String actualEndTime;
+  String plannedDurationQty;
+  int plannedDurationSeconds;
+  num plannedQuantityNum;
+  final List<SequenceRunEntry> runs = [];
 
   SequenceDayData({
     this.durationQtySeconds = 0,
     this.durationCompletedSeconds = 0,
     this.quantityCompleted = 0,
     this.hasRun = false,
+    this.actualStartTime = '-',
+    this.actualEndTime = '-',
+    this.plannedDurationQty = '-',
+    this.plannedDurationSeconds = 0,
+    this.plannedQuantityNum = 0,
   });
 
   String get durationQtyStr => durationQtySeconds > 0
       ? _formatSecondsToHMS(durationQtySeconds)
       : '00:00:00';
-  String get qtyCompletedStr => quantityCompleted.toString();
+  String get qtyCompletedStr => quantityCompleted > 0
+      ? _formatQuantity(quantityCompleted, withUnit: false)
+      : '0';
 
   static String _formatSecondsToHMS(int totalSeconds) {
     if (totalSeconds <= 0) return "00:00:00";
@@ -88,16 +139,102 @@ class SequenceRowData {
   final String progName;
   final int progSNo;
   final String seqName;
+  String valveName;
   final Map<String, SequenceDayData> dayEntries; // dateKey -> SequenceDayData
   int totalDurationSeconds;
+  num totalQuantity;
 
   SequenceRowData({
     required this.key,
     required this.progName,
     required this.progSNo,
     required this.seqName,
+    this.valveName = '',
     required this.dayEntries,
     this.totalDurationSeconds = 0,
+    this.totalQuantity = 0,
+  });
+}
+
+class CumulativeRunEntry {
+  final String actualStartTime;
+  final String actualEndTime;
+  final String plannedDuration;
+  final String plannedQuantity;
+  final int plannedDurationSeconds;
+  final num plannedQuantityNum;
+  final int durationSeconds;
+  final num quantity;
+
+  CumulativeRunEntry({
+    this.actualStartTime = '-',
+    this.actualEndTime = '-',
+    this.plannedDuration = '-',
+    this.plannedQuantity = '-',
+    this.plannedDurationSeconds = 0,
+    this.plannedQuantityNum = 0,
+    this.durationSeconds = 0,
+    this.quantity = 0,
+  });
+
+  String get durationStr => durationSeconds > 0
+      ? SequenceDayData._formatSecondsToHMS(durationSeconds)
+      : '-';
+
+  String get qtyStr => _formatQuantity(quantity);
+}
+
+class CumulativeDayData {
+  int durationSeconds;
+  num quantity;
+  bool hasRun;
+  int powerOnSeconds;
+  int powerOffSeconds;
+  String plannedDuration;
+  String plannedQuantity;
+  int plannedDurationSeconds;
+  num plannedQuantityNum;
+  final List<CumulativeRunEntry> runs = [];
+
+  CumulativeDayData({
+    this.durationSeconds = 0,
+    this.quantity = 0,
+    this.hasRun = false,
+    this.powerOnSeconds = 0,
+    this.powerOffSeconds = 0,
+    this.plannedDuration = '-',
+    this.plannedQuantity = '-',
+    this.plannedDurationSeconds = 0,
+    this.plannedQuantityNum = 0,
+  });
+
+  String get durationStr => durationSeconds > 0
+      ? SequenceDayData._formatSecondsToHMS(durationSeconds)
+      : '00:00:00';
+  String get qtyStr => _formatQuantity(quantity);
+}
+
+class CumulativeRowData {
+  final String key;
+  final String channelName;
+  final String channelCategory;
+  final double channelSNo;
+  final Map<String, CumulativeDayData> dayEntries;
+  int totalDurationSeconds;
+  num totalQuantity;
+  int totalPowerOnSeconds;
+  int totalPowerOffSeconds;
+
+  CumulativeRowData({
+    required this.key,
+    required this.channelName,
+    required this.channelCategory,
+    required this.channelSNo,
+    required this.dayEntries,
+    this.totalDurationSeconds = 0,
+    this.totalQuantity = 0,
+    this.totalPowerOnSeconds = 0,
+    this.totalPowerOffSeconds = 0,
   });
 }
 
@@ -122,6 +259,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
   late final ScrollController _pinnedLeftVerticalController;
   late final ScrollController _verticalScrollController;
   late final ScrollController _pinnedTotalVerticalController;
+  final ScrollController _zoneGraphScrollController = ScrollController();
+  final ScrollController _cumGraphScrollController = ScrollController();
+  final ScrollController _seqDialogGraphScrollController = ScrollController();
+  final ScrollController _chanDialogGraphScrollController = ScrollController();
+  final ScrollController _pumpGraphScrollController = ScrollController();
+  final ScrollController _pumpDialogGraphScrollController = ScrollController();
 
   @override
   bool get wantKeepAlive => true;
@@ -134,6 +277,28 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
   List<SequenceRowData> _sequenceRows = [];
   List<DateTime> _dateColumns = [];
   List<String> _programDropdownOptions = ['All Programs'];
+  // ignore: prefer_final_fields
+  int _selectedViewTab = 0; // 0 = Table View, 1 = Graph View
+  String _selectedGraphMetric =
+      'Duration'; // 'Duration' (Green) or 'Quantity' (Orange)
+  // ignore: prefer_final_fields
+  String _graphChartType = 'Column'; // 'Column', 'Spline', 'Area'
+  final Set<String> _expandedBreakdownKeys = {};
+  int _selectedLogTypeTab = 0; // 0 = Zone Log, 1 = Cumulative Log
+  List<CumulativeRowData> _cumulativeRows = [];
+
+  // Pump Log State
+  List<CumulativeRowData> _pumpRows = [];
+  String _selectedPumpFilter = 'All Pumps';
+  List<String> _pumpDropdownOptions = ['All Pumps'];
+  bool _isPumpLoading = false;
+  String _selectedPumpGraphMetric =
+      'Runtime'; // 'Runtime', 'Total Power', 'Total Power Off'
+  List<String> _cumulativeDropdownOptions = ['All Channels'];
+  String _selectedCumulativeFilter = 'All Channels';
+  final Map<String, String> _channelNameMap = {};
+  final Map<String, String> _valveNameMap = {};
+  final List<Map<String, dynamic>> _fertilizerChannelsFromConfig = [];
 
   @override
   void initState() {
@@ -143,7 +308,13 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     _verticalScrollController = _verticalScrollGroup.addAndGet();
     _pinnedTotalVerticalController = _verticalScrollGroup.addAndGet();
 
+    if (widget.masterData?.configObjects != null &&
+        widget.masterData!.configObjects.isNotEmpty) {
+      _populateConfigNames(widget.masterData!.configObjects);
+    }
+
     fetchZoneLogApi();
+    fetchPumpLogApi();
   }
 
   @override
@@ -152,6 +323,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     _pinnedLeftVerticalController.dispose();
     _verticalScrollController.dispose();
     _pinnedTotalVerticalController.dispose();
+    _zoneGraphScrollController.dispose();
+    _cumGraphScrollController.dispose();
+    _seqDialogGraphScrollController.dispose();
+    _chanDialogGraphScrollController.dispose();
+    _pumpGraphScrollController.dispose();
+    _pumpDialogGraphScrollController.dispose();
     super.dispose();
   }
 
@@ -165,16 +342,34 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       return 0;
     }
     try {
-      var sParts = start.split(':').map((e) => int.tryParse(e) ?? 0).toList();
-      var eParts = end.split(':').map((e) => int.tryParse(e) ?? 0).toList();
-      int sSec = sParts[0] * 3600 +
-          (sParts.length > 1 ? sParts[1] * 60 : 0) +
-          (sParts.length > 2 ? sParts[2] : 0);
-      int eSec = eParts[0] * 3600 +
-          (eParts.length > 1 ? eParts[1] * 60 : 0) +
-          (eParts.length > 2 ? eParts[2] : 0);
-      int diff = eSec - sSec;
-      return diff > 0 ? diff : 0;
+      var sList = start.trim().split('_');
+      var eList = end.trim().split('_');
+      int totalSec = 0;
+      int count = math.min(sList.length, eList.length);
+      for (int i = 0; i < count; i++) {
+        String s = sList[i].trim();
+        String e = eList[i].trim();
+        if (s.isEmpty || e.isEmpty || s == '-' || e == '-') continue;
+        var sParts =
+            s.split(':').map((p) => int.tryParse(p.trim()) ?? 0).toList();
+        var eParts =
+            e.split(':').map((p) => int.tryParse(p.trim()) ?? 0).toList();
+        if (sParts.isEmpty || eParts.isEmpty) continue;
+        int sSec = sParts[0] * 3600 +
+            (sParts.length > 1 ? sParts[1] * 60 : 0) +
+            (sParts.length > 2 ? sParts[2] : 0);
+        int eSec = eParts[0] * 3600 +
+            (eParts.length > 1 ? eParts[1] * 60 : 0) +
+            (eParts.length > 2 ? eParts[2] : 0);
+        int diff = eSec - sSec;
+        if (diff < 0 && sSec > 0 && eSec > 0) {
+          diff += 86400; // overnight wrap-around across midnight
+        }
+        if (diff > 0) {
+          totalSec += diff;
+        }
+      }
+      return totalSec;
     } catch (_) {
       return 0;
     }
@@ -186,6 +381,13 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     }
     try {
       dur = dur.trim();
+      if (dur.contains('_')) {
+        int sum = 0;
+        for (var part in dur.split('_')) {
+          sum += _parseDurationToSeconds(part);
+        }
+        return sum;
+      }
       var parts =
           dur.split(':').map((e) => int.tryParse(e.trim()) ?? 0).toList();
       if (parts.length == 3) {
@@ -193,10 +395,24 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       } else if (parts.length == 2) {
         return parts[0] * 60 + parts[1];
       }
-      return int.tryParse(dur) ?? 0;
+      return 0;
     } catch (_) {
       return 0;
     }
+  }
+
+  num _parseQuantity(dynamic val) {
+    if (val == null) return 0;
+    String s = val.toString().trim();
+    if (s.isEmpty || s == '-' || s == '--') return 0;
+    if (s.contains('_')) {
+      num sum = 0;
+      for (var part in s.split('_')) {
+        sum += (num.tryParse(part.trim()) ?? 0);
+      }
+      return sum;
+    }
+    return num.tryParse(s) ?? 0;
   }
 
   String _formatDuration(int totalSeconds) {
@@ -208,6 +424,108 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       return "${hours}h ${minutes}m ${seconds}s";
     }
     return "${hours}h ${minutes}m";
+  }
+
+  void _registerConfigName(dynamic sNo, String name) {
+    if (sNo == null || name.trim().isEmpty) return;
+    String sStr = sNo.toString().trim();
+    _valveNameMap[sStr] = name;
+    num? n = num.tryParse(sStr);
+    if (n != null) {
+      _valveNameMap[n.toInt().toString()] = name;
+      _valveNameMap[n.toDouble().toString()] = name;
+      _valveNameMap[n.toStringAsFixed(3)] = name;
+    }
+  }
+
+  String _resolveValveNames(dynamic rawSeqData) {
+    if (rawSeqData == null) return '';
+    if (rawSeqData is List) {
+      List<String> allResolved = [];
+      for (var item in rawSeqData) {
+        String res = _resolveValveNames(item);
+        if (res.isNotEmpty) {
+          for (var p in res.split(RegExp(r',\s*'))) {
+            String tp = p.trim();
+            if (tp.isNotEmpty && !allResolved.contains(tp)) {
+              allResolved.add(tp);
+            }
+          }
+        }
+      }
+      return allResolved.join(', ');
+    }
+    if (rawSeqData is Map) {
+      if (rawSeqData['name'] != null &&
+          rawSeqData['name'].toString().trim().isNotEmpty) {
+        return rawSeqData['name'].toString().trim();
+      }
+      if (rawSeqData['valveName'] != null &&
+          rawSeqData['valveName'].toString().trim().isNotEmpty) {
+        return rawSeqData['valveName'].toString().trim();
+      }
+      if (rawSeqData['sNo'] != null) {
+        return _resolveValveNames(rawSeqData['sNo']);
+      }
+    }
+    String raw = rawSeqData.toString().trim();
+    if (raw.isEmpty || raw == '-' || raw == '[]') return '';
+    List<String> resolved = [];
+    for (String part in raw.split(RegExp(r'[_,\s]+'))) {
+      String key = part.trim();
+      if (key.isEmpty) continue;
+      String? name = _valveNameMap[key] ?? _channelNameMap[key];
+      if (name == null) {
+        var numVal = num.tryParse(key);
+        if (numVal != null) {
+          name = _valveNameMap[numVal.toInt().toString()] ??
+              _valveNameMap[numVal.toDouble().toString()] ??
+              _valveNameMap[numVal.toStringAsFixed(3)] ??
+              _channelNameMap[numVal.toInt().toString()] ??
+              _channelNameMap[numVal.toDouble().toString()] ??
+              _channelNameMap[numVal.toStringAsFixed(3)];
+        }
+      }
+      String finalName =
+          (name != null && name.trim().isNotEmpty) ? name.trim() : key;
+      if (!resolved.contains(finalName)) {
+        resolved.add(finalName);
+      }
+    }
+    return resolved.join(', ');
+  }
+
+  int _compareNatural(String? a, String? b) {
+    if (a == null && b == null) return 0;
+    if (a == null) return -1;
+    if (b == null) return 1;
+    if (a == b) return 0;
+
+    final regex = RegExp(r'(\d+|\D+)');
+    final matchesA =
+        regex.allMatches(a.trim()).map((m) => m.group(0)!).toList();
+    final matchesB =
+        regex.allMatches(b.trim()).map((m) => m.group(0)!).toList();
+
+    int len = math.min(matchesA.length, matchesB.length);
+    for (int i = 0; i < len; i++) {
+      final partA = matchesA[i];
+      final partB = matchesB[i];
+
+      final numA = BigInt.tryParse(partA);
+      final numB = BigInt.tryParse(partB);
+
+      if (numA != null && numB != null) {
+        final cmp = numA.compareTo(numB);
+        if (cmp != 0) return cmp;
+        final lenCmp = partA.length.compareTo(partB.length);
+        if (lenCmp != 0) return lenCmp;
+      } else {
+        final cmp = partA.toLowerCase().compareTo(partB.toLowerCase());
+        if (cmp != 0) return cmp;
+      }
+    }
+    return matchesA.length.compareTo(matchesB.length);
   }
 
   Future<void> fetchZoneLogApi() async {
@@ -240,7 +558,24 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
         "ProgramName",
         "IrrigationMethod",
         "IrrigationDuration_Quantity",
-        "IrrigationQuantityCompleted"
+        "IrrigationQuantityCompleted",
+        "SequenceData",
+        "CentralFertChannelName",
+        "CentralFertilizerChannelDuration",
+        "CentralFertilizerChannelQuantity",
+        "CentralFertilizerChannelDurationCompleted",
+        "CentralFertilizerChannelQuantityCompleted",
+        "CentralFertilizerChannel",
+        "LocalFertilizerChannel",
+        "LocalFertilizerChannelDuration",
+        "LocalFertilizerChannelQuantity",
+        "LocalFertilizerChannelDurationCompleted",
+        "LocalFertilizerChannelQuantityCompleted",
+        "LocalFertChannelName",
+        "CentralFertChannelSensorQtyCompleted",
+        "LocalFertChannelSensorQtyCompleted",
+        "CentralFertilizerChannelSensorQtyCompleted",
+        "LocalFertilizerChannelSensorQtyCompleted"
       ]
     };
 
@@ -249,26 +584,35 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     debugPrint('====================================');
 
     try {
+      await _fetchConfigNames();
       var response = await IrrigationRepository().getLogDateWise(body);
       debugPrint('ZONE LOG API RESPONSE CODE: ${response.statusCode}');
 
       Map<String, dynamic> jsonData = jsonDecode(response.body);
       if (jsonData['code'] == 200 && jsonData['data'] != null) {
         _parseZoneApiResponse(jsonData['data']);
+        _parseCumulativeApiResponse(jsonData['data']);
       } else {
         if (mounted) {
           setState(() {
             _sequenceRows = [];
+            _cumulativeRows = [];
+            _cumulativeDropdownOptions = ['All Channels'];
+            _selectedCumulativeFilter = 'All Channels';
             _dateColumns = [];
           });
         }
       }
+      fetchPumpLogApi();
     } catch (e, stackTrace) {
       debugPrint('Error in Zone Log API: ${e.toString()}');
       debugPrint('Stack trace: $stackTrace');
       if (mounted) {
         setState(() {
           _sequenceRows = [];
+          _cumulativeRows = [];
+          _cumulativeDropdownOptions = ['All Channels'];
+          _selectedCumulativeFilter = 'All Channels';
           _dateColumns = [];
         });
       }
@@ -332,6 +676,31 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
           }
         }
       }
+
+      if (defaultObj['valve'] != null && defaultObj['valve'] is List) {
+        for (var v in defaultObj['valve']) {
+          if (v is Map) {
+            _registerConfigName(
+                v['sNo'], (v['name'] ?? v['valveName'] ?? '').toString());
+          }
+        }
+      }
+      if (defaultObj['valves'] != null && defaultObj['valves'] is List) {
+        for (var v in defaultObj['valves']) {
+          if (v is Map) {
+            _registerConfigName(
+                v['sNo'], (v['name'] ?? v['valveName'] ?? '').toString());
+          }
+        }
+      }
+      if (defaultObj['configObject'] != null &&
+          defaultObj['configObject'] is List) {
+        for (var v in defaultObj['configObject']) {
+          if (v is Map) {
+            _registerConfigName(v['sNo'], (v['name'] ?? '').toString());
+          }
+        }
+      }
     }
 
     // 2. Generate date columns list from _fromDate to _toDate
@@ -349,16 +718,69 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     for (var seq in defaultSequenceList) {
       String name = seq['name'] ?? seq['seqName'] ?? '';
       String loc = seq['locationName'] ?? '';
-      int pSNo = 1;
-      if (loc.startsWith("Program")) {
-        pSNo = int.tryParse(loc.replaceAll("Program", "").trim()) ?? 1;
-      } else if (seq['sNo'] != null) {
+      int pSNo = 0;
+
+      // 1. Prioritize canonical sNo (e.g. "4.1" -> Program 4)
+      if (seq['sNo'] != null) {
         var sParts = seq['sNo'].toString().split('.');
-        if (sParts.isNotEmpty) pSNo = int.tryParse(sParts[0]) ?? 1;
+        if (sParts.isNotEmpty) {
+          int? parsed = int.tryParse(sParts[0]);
+          if (parsed != null && parsed > 0) {
+            pSNo = parsed;
+          }
+        }
       }
+
+      // 2. Try programSNo or program
+      if (pSNo <= 0 && seq['programSNo'] != null) {
+        int? parsed = int.tryParse(seq['programSNo'].toString());
+        if (parsed != null && parsed > 0) {
+          pSNo = parsed;
+        }
+      }
+      if (pSNo <= 0 && seq['program'] is int && (seq['program'] as int) > 0) {
+        pSNo = seq['program'];
+      }
+
+      // 3. Try locationName (e.g. "Program 4" -> 4, ignoring 0)
+      if (pSNo <= 0 && loc.startsWith("Program")) {
+        int? parsed = int.tryParse(loc.replaceAll("Program", "").trim());
+        if (parsed != null && parsed > 0) {
+          pSNo = parsed;
+        }
+      }
+
+      // 4. Try from sequence name (e.g. "Sequence 4.1" -> 4)
+      if (pSNo <= 0 || !programNameMap.containsKey(pSNo)) {
+        final match = RegExp(r'(\d+)\.\d+').firstMatch(name);
+        if (match != null) {
+          int? fromName = int.tryParse(match.group(1)!);
+          if (fromName != null && fromName > 0) {
+            pSNo = fromName;
+          }
+        }
+      }
+
+      // If still not resolved or invalid, default to 1
+      if (pSNo <= 0) {
+        pSNo = 1;
+      }
+
       String progName = programNameMap[pSNo] ?? 'Program $pSNo';
       String key = "${pSNo}_$name";
       uniqueProgNames.add(progName);
+
+      String defValve = '';
+      if (seq['valve'] != null) defValve = _resolveValveNames(seq['valve']);
+      if (defValve.isEmpty && seq['valves'] != null) {
+        defValve = _resolveValveNames(seq['valves']);
+      }
+      if (defValve.isEmpty && seq['SequenceData'] != null) {
+        defValve = _resolveValveNames(seq['SequenceData']);
+      }
+      if (defValve.isEmpty && seq['sequenceData'] != null) {
+        defValve = _resolveValveNames(seq['sequenceData']);
+      }
 
       rowsMap.putIfAbsent(
         key,
@@ -367,6 +789,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
           progName: progName,
           progSNo: pSNo,
           seqName: name,
+          valveName: defValve,
           dayEntries: {},
         ),
       );
@@ -396,9 +819,10 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
         List recordDates = irrigation['Date'] ?? [];
         List programSNos = irrigation['ProgramS_No'] ?? [];
         List zoneSNos = irrigation['ZoneS_No'] ?? [];
+        List sequenceDatas = irrigation['SequenceData'] ?? [];
         List headUnits = irrigation['HeadUnit'] ?? [];
         List pumps = irrigation['Pump'] ?? [];
-        List durationQtys = irrigation['IrrigationDuration_Quantity'] ?? [];
+        List durationQtys = irrigation['IrrigationQuantityCompleted'] ?? [];
         List durationCompleteds =
             irrigation['IrrigationDurationCompleted'] ?? [];
         List qtyCompleteds = irrigation['IrrigationQuantityCompleted'] ?? [];
@@ -518,18 +942,21 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                   ? qtyCompleteds[i].toString().trim()
                   : '0';
 
-          int durationQtySec = _parseDurationToSeconds(durationQtyStr);
           int durCompletedSec = _parseDurationToSeconds(durationCompletedStr);
-          if (durCompletedSec == 0 &&
-              i < actualStartTimes.length &&
-              i < actualStopTimes.length &&
-              actualStartTimes[i] != null &&
-              actualStopTimes[i] != null) {
-            durCompletedSec = _parseDurationSeconds(
-                actualStartTimes[i].toString(), actualStopTimes[i].toString());
+
+          // Directly use IrrigationDurationCompleted (ignoring <= 1s placeholder like 00:00:01 when unrun).
+          // Do not calculate or sum duration from ActualStartTime and ActualEndTime.
+          int completedDurSec = durCompletedSec > 1 ? durCompletedSec : 0;
+
+          // Parse completed quantity strictly from IrrigationQuantityCompleted.
+          // NEVER fall back to planned IrrigationDuration_Quantity.
+          num completedQtyVal = _parseQuantity(qtyCompletedStr);
+          if (completedQtyVal < 0) {
+            completedQtyVal = 0;
           }
 
-          int qtyCompletedVal = int.tryParse(qtyCompletedStr) ?? 0;
+          var seqDataVal = (i < sequenceDatas.length) ? sequenceDatas[i] : null;
+          String valveName = _resolveValveNames(seqDataVal);
 
           String rowKey = "${pSNo}_$seqName";
           SequenceRowData rowData = rowsMap.putIfAbsent(
@@ -539,19 +966,109 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
               progName: progName,
               progSNo: pSNo,
               seqName: seqName,
+              valveName: valveName,
               dayEntries: {},
             ),
           );
+
+          if (valveName.isNotEmpty) {
+            if (rowData.valveName.isEmpty) {
+              rowData.valveName = valveName;
+            } else {
+              List<String> currentList = [];
+              for (var v in rowData.valveName.split(RegExp(r',\s*'))) {
+                String tv = v.trim();
+                if (tv.isNotEmpty && !currentList.contains(tv)) {
+                  currentList.add(tv);
+                }
+              }
+              for (var v in valveName.split(RegExp(r',\s*'))) {
+                String tv = v.trim();
+                if (tv.isNotEmpty && !currentList.contains(tv)) {
+                  currentList.add(tv);
+                }
+              }
+              rowData.valveName = currentList.join(', ');
+            }
+          }
 
           SequenceDayData dayData = rowData.dayEntries.putIfAbsent(
             itemDateKey,
             () => SequenceDayData(),
           );
 
-          dayData.durationQtySeconds += durationQtySec;
-          dayData.durationCompletedSeconds += durCompletedSec;
-          dayData.quantityCompleted += qtyCompletedVal;
-          dayData.hasRun = true;
+          // When a sequence runs multiple times on the same date (e.g. 4.10 ran 00:07:10 and 00:30:00),
+          // accumulate the completed durations and quantities for that date to display the total (e.g. 00:37:10 and 44600 L).
+          dayData.durationCompletedSeconds += completedDurSec;
+          dayData.quantityCompleted += completedQtyVal;
+          dayData.durationQtySeconds = dayData.durationCompletedSeconds;
+          dayData.hasRun = (dayData.durationCompletedSeconds > 0 ||
+              dayData.quantityCompleted > 0);
+
+          String actualStart =
+              (i < actualStartTimes.length && actualStartTimes[i] != null)
+                  ? actualStartTimes[i].toString().trim()
+                  : '';
+          String actualEnd =
+              (i < actualStopTimes.length && actualStopTimes[i] != null)
+                  ? actualStopTimes[i].toString().trim()
+                  : '';
+
+          int planDurSec = _parseDurationToSeconds(durationQtyStr);
+          num planQtyNum = _parseQuantity(durationQtyStr);
+
+          dayData.runs.add(
+            SequenceRunEntry(
+              actualStartTime: (actualStart.isNotEmpty && actualStart != '-')
+                  ? actualStart
+                  : '-',
+              actualEndTime:
+                  (actualEnd.isNotEmpty && actualEnd != '-') ? actualEnd : '-',
+              plannedDurationQty:
+                  (durationQtyStr.isNotEmpty && durationQtyStr != '-')
+                      ? durationQtyStr
+                      : '-',
+              durationCompletedSeconds: completedDurSec,
+              quantityCompleted: completedQtyVal,
+            ),
+          );
+
+          if (planDurSec > 0) {
+            dayData.plannedDurationSeconds += planDurSec;
+            dayData.plannedDurationQty = SequenceDayData._formatSecondsToHMS(
+                dayData.plannedDurationSeconds);
+          } else if (planQtyNum > 0) {
+            dayData.plannedQuantityNum += planQtyNum;
+            dayData.plannedDurationQty =
+                _formatQuantity(dayData.plannedQuantityNum);
+          } else if (durationQtyStr.isNotEmpty && durationQtyStr != '-') {
+            if (dayData.plannedDurationQty == '-' ||
+                dayData.plannedDurationQty.isEmpty) {
+              dayData.plannedDurationQty = durationQtyStr;
+            } else if (!dayData.plannedDurationQty
+                .split(', ')
+                .contains(durationQtyStr)) {
+              dayData.plannedDurationQty += ", $durationQtyStr";
+            }
+          }
+
+          if (actualStart.isNotEmpty && actualStart != '-') {
+            if (dayData.actualStartTime == '-' ||
+                dayData.actualStartTime.isEmpty) {
+              dayData.actualStartTime = actualStart;
+            } else if (!dayData.actualStartTime
+                .split(', ')
+                .contains(actualStart)) {
+              dayData.actualStartTime += ", $actualStart";
+            }
+          }
+          if (actualEnd.isNotEmpty && actualEnd != '-') {
+            if (dayData.actualEndTime == '-' || dayData.actualEndTime.isEmpty) {
+              dayData.actualEndTime = actualEnd;
+            } else if (!dayData.actualEndTime.split(', ').contains(actualEnd)) {
+              dayData.actualEndTime += ", $actualEnd";
+            }
+          }
 
           // For raw export
           allRawExportEntries.add(
@@ -565,38 +1082,55 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
               headUnit: headUnitStr,
               pump: pumpStr,
               durationQty: durationQtyStr,
-              qtyCompleted: qtyCompletedStr,
+              qtyCompleted: completedQtyVal > 0
+                  ? _formatQuantity(completedQtyVal, withUnit: false)
+                  : qtyCompletedStr,
               durationCompleted: durationCompletedStr,
-              durationSeconds: durCompletedSec,
-              durationStr: _formatDuration(durCompletedSec),
-              hasRun: true,
+              durationSeconds: completedDurSec,
+              durationStr: _formatDuration(completedDurSec),
+              hasRun: (completedDurSec > 0 || completedQtyVal > 0),
             ),
           );
         }
       }
     }
 
-    // 4. Calculate total durations for each row
+    // 4. Calculate total durations and quantities for each row using completed values
     List<SequenceRowData> rows = rowsMap.values.toList();
     for (var r in rows) {
       int sumSec = 0;
+      num sumQty = 0;
       for (var d in r.dayEntries.values) {
-        sumSec += d.durationQtySeconds;
+        sumSec += d.durationCompletedSeconds;
+        sumQty += d.quantityCompleted;
       }
       r.totalDurationSeconds = sumSec;
+      r.totalQuantity = sumQty;
     }
 
-    // 5. Sort rows by Program SNo, then Sequence Name
+    // 5. Sort rows by Program SNo, then Program Name, then Sequence Name (Natural Order), then Valve Name
     rows.sort((a, b) {
       if (a.progSNo != b.progSNo) return a.progSNo.compareTo(b.progSNo);
-      return a.seqName.compareTo(b.seqName);
+      int pCmp = _compareNatural(a.progName, b.progName);
+      if (pCmp != 0) return pCmp;
+      int sCmp = _compareNatural(a.seqName, b.seqName);
+      if (sCmp != 0) return sCmp;
+      return _compareNatural(a.valveName, b.valveName);
+    });
+
+    // Sort program dropdown options naturally with 'All Programs' always first
+    var sortedProgs = uniqueProgNames.toList();
+    sortedProgs.sort((a, b) {
+      if (a == 'All Programs') return -1;
+      if (b == 'All Programs') return 1;
+      return _compareNatural(a, b);
     });
 
     if (mounted) {
       setState(() {
         _dateColumns = dates;
         _sequenceRows = rows;
-        _programDropdownOptions = uniqueProgNames.toList();
+        _programDropdownOptions = sortedProgs;
       });
     }
   }
@@ -608,6 +1142,860 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     return _sequenceRows
         .where((r) => r.progName == _selectedProgramFilter)
         .toList();
+  }
+
+  List<CumulativeRowData> _getFilteredCumulativeRows() {
+    if (_selectedCumulativeFilter == 'All Channels' ||
+        _selectedCumulativeFilter == 'All' ||
+        _selectedCumulativeFilter.isEmpty) {
+      return _cumulativeRows;
+    }
+    return _cumulativeRows.where((r) {
+      if (r.channelCategory == _selectedCumulativeFilter) return true;
+      if (r.channelName == _selectedCumulativeFilter) return true;
+      String fullName = "${r.channelCategory} - ${r.channelName}";
+      if (fullName == _selectedCumulativeFilter) return true;
+      return false;
+    }).toList();
+  }
+
+  int _extractChannelNumber(dynamic sNoVal, [int fallback = 1]) {
+    if (sNoVal == null) return fallback;
+    String s = sNoVal.toString().trim();
+    if (s.isEmpty || s == '-') return fallback;
+    if (s.contains('.')) {
+      var parts = s.split('.');
+      if (parts.length > 1) {
+        int? sub = int.tryParse(parts[1]);
+        if (sub != null && sub > 0) return sub;
+      }
+    }
+    double? d = double.tryParse(s);
+    if (d != null) {
+      if (d >= 10.0) {
+        int sub = ((d - d.truncate()) * 1000).round();
+        if (sub > 0) return sub;
+      }
+      int direct = d.toInt();
+      if (direct > 0 && direct < 100) return direct;
+    }
+    int? direct = int.tryParse(s);
+    if (direct != null && direct > 0) {
+      if (direct >= 10000) return direct % 1000;
+      return direct;
+    }
+    return fallback;
+  }
+
+  String _resolveChannelDisplayName({
+    required dynamic sNo,
+    required bool isCentral,
+    required int chIdx,
+  }) {
+    int chNum = _extractChannelNumber(sNo, chIdx + 1);
+    String sNoStr = sNo?.toString().trim() ?? '';
+    double? sNoVal = double.tryParse(sNoStr);
+
+    String name = '';
+
+    // 1. Try exact matches in _channelNameMap
+    if (sNoStr.isNotEmpty) {
+      name = _channelNameMap[sNoStr] ?? '';
+    }
+    if (name.isEmpty && sNoVal != null) {
+      name = _channelNameMap[sNoVal.toStringAsFixed(3)] ??
+          _channelNameMap[sNoVal.toString()] ??
+          '';
+    }
+
+    // 2. Try channel index matching (e.g. channel number 1, 2, 3, 4)
+    if (name.isEmpty) {
+      name = _channelNameMap[chNum.toString()] ??
+          _channelNameMap["Channel $chNum"] ??
+          _channelNameMap["channel_$chNum"] ??
+          '';
+    }
+
+    // 3. Try matching in _fertilizerChannelsFromConfig
+    if (name.isEmpty) {
+      for (var c in _fertilizerChannelsFromConfig) {
+        if (c['sNo'] == null) continue;
+        String cSNoStr = c['sNo'].toString();
+        double? cSNoVal = (c['sNo'] is num)
+            ? (c['sNo'] as num).toDouble()
+            : double.tryParse(cSNoStr);
+        int cChNum = _extractChannelNumber(c['sNo'], -1);
+
+        if (cSNoStr == sNoStr ||
+            (sNoVal != null &&
+                cSNoVal != null &&
+                (cSNoVal - sNoVal).abs() < 0.0001) ||
+            (cChNum == chNum && cChNum > 0)) {
+          String cName = (c['name'] ?? '').toString().trim();
+          if (cName.isNotEmpty) {
+            name = cName;
+            break;
+          }
+        }
+      }
+    }
+
+    // 4. Default fallback: Channel 1, Channel 2, Channel 3, Channel 4 (or Local Channel 1..)
+    if (name.isEmpty) {
+      name = isCentral ? "Channel $chNum" : "Local Channel $chNum";
+    }
+
+    return name;
+  }
+
+  void _populateConfigNames(List<dynamic> objs) {
+    _fertilizerChannelsFromConfig.clear();
+    for (var item in objs) {
+      if (item is Map) {
+        var sNo = item['sNo'];
+        String name = (item['name'] ?? '').toString();
+        int objectId = item['objectId'] is int
+            ? item['objectId']
+            : int.tryParse(item['objectId']?.toString() ?? '') ?? 0;
+        String objectName = (item['objectName'] ?? '').toString();
+
+        if (sNo != null && name.isNotEmpty) {
+          _registerConfigName(sNo, name);
+          _channelNameMap[sNo.toString()] = name;
+          var sNum = num.tryParse(sNo.toString());
+          if (sNum != null) {
+            _channelNameMap[sNum.toInt().toString()] = name;
+            _channelNameMap[sNum.toDouble().toString()] = name;
+            _channelNameMap[sNum.toStringAsFixed(3)] = name;
+            int chNum = _extractChannelNumber(sNo, -1);
+            if (chNum > 0) {
+              _channelNameMap["channel_$chNum"] = name;
+              _channelNameMap["Channel $chNum"] = name;
+              if (sNum >= 10) {
+                _channelNameMap[chNum.toString()] = name;
+              }
+            }
+          }
+        }
+
+        bool isChannel = objectId == AppConstants.channelObjectId ||
+            objectName.toLowerCase().contains('channel') ||
+            name.toLowerCase().contains('channel');
+        if (isChannel && sNo != null) {
+          bool exists = _fertilizerChannelsFromConfig.any((c) =>
+              c['sNo']?.toString() == sNo.toString() ||
+              double.tryParse(c['sNo']?.toString() ?? '') ==
+                  double.tryParse(sNo.toString()));
+          if (!exists) {
+            _fertilizerChannelsFromConfig.add(Map<String, dynamic>.from(item));
+          }
+        }
+      } else if (item is ConfigObject) {
+        _registerConfigName(item.sNo, item.name);
+        _channelNameMap[item.sNo.toString()] = item.name;
+        _channelNameMap[item.sNo.toInt().toString()] = item.name;
+        _channelNameMap[item.sNo.toStringAsFixed(3)] = item.name;
+        int chNum = _extractChannelNumber(item.sNo, -1);
+        if (chNum > 0) {
+          _channelNameMap["channel_$chNum"] = item.name;
+          _channelNameMap["Channel $chNum"] = item.name;
+          if (item.sNo >= 10) {
+            _channelNameMap[chNum.toString()] = item.name;
+          }
+        }
+        bool isChannel = item.objectId == AppConstants.channelObjectId ||
+            item.objectName.toLowerCase().contains('channel') ||
+            item.name.toLowerCase().contains('channel');
+        if (isChannel) {
+          bool exists = _fertilizerChannelsFromConfig.any((c) =>
+              c['sNo']?.toString() == item.sNo.toString() ||
+              double.tryParse(c['sNo']?.toString() ?? '') ==
+                  double.tryParse(item.sNo.toString()));
+          if (!exists) {
+            _fertilizerChannelsFromConfig.add({
+              'objectId': item.objectId,
+              'sNo': item.sNo,
+              'name': item.name,
+              'objectName': item.objectName,
+            });
+          }
+        }
+      }
+    }
+
+    _fertilizerChannelsFromConfig.sort((a, b) {
+      double sA = (a['sNo'] is num)
+          ? (a['sNo'] as num).toDouble()
+          : double.tryParse(a['sNo']?.toString() ?? '0') ?? 0;
+      double sB = (b['sNo'] is num)
+          ? (b['sNo'] as num).toDouble()
+          : double.tryParse(b['sNo']?.toString() ?? '0') ?? 0;
+      return sA.compareTo(sB);
+    });
+  }
+
+  Future<void> _fetchConfigNames() async {
+    try {
+      int customerId =
+          widget.userData['customerId'] ?? widget.userData['userId'] ?? 1002;
+      int controllerId = widget.userData['controllerId'] ?? 3382;
+      var body = {
+        "userId": customerId,
+        "controllerId": controllerId,
+      };
+      var response = await IrrigationRepository().getUserNames(body);
+      if (response.statusCode == 200) {
+        Map<String, dynamic> configJson = jsonDecode(response.body);
+        if (configJson['code'] == 200 && configJson['data'] != null) {
+          var data = configJson['data'];
+          if (data is Map) {
+            if (data['configObject'] is List) {
+              _populateConfigNames(data['configObject']);
+            }
+            // Parse fertilizerChannel from configMaker / getAsDefault
+            var rawChannels = data['fertilizerChannel'] ??
+                data['fertilizer_channel'] ??
+                data['channel'] ??
+                data['channels'] ??
+                data['configMaker']?['fertilizerChannel'];
+            if (rawChannels is List) {
+              for (var ch in rawChannels) {
+                if (ch is Map) {
+                  var sNo = ch['sNo'] ?? ch['commonDetails']?['sNo'];
+                  String name =
+                      (ch['name'] ?? ch['commonDetails']?['name'] ?? '')
+                          .toString();
+                  if (sNo != null) {
+                    bool exists = _fertilizerChannelsFromConfig.any((c) =>
+                        c['sNo']?.toString() == sNo.toString() ||
+                        double.tryParse(c['sNo']?.toString() ?? '') ==
+                            double.tryParse(sNo.toString()));
+                    if (!exists) {
+                      _fertilizerChannelsFromConfig.add({
+                        'sNo': sNo,
+                        'name': name.isNotEmpty ? name : "Channel $sNo",
+                        'objectId': AppConstants.channelObjectId,
+                        'objectName': 'Fertilizer Channel',
+                      });
+                    }
+                    if (name.isNotEmpty) {
+                      _registerConfigName(sNo, name);
+                      _channelNameMap[sNo.toString()] = name;
+                      var sNum = num.tryParse(sNo.toString());
+                      if (sNum != null) {
+                        _channelNameMap[sNum.toInt().toString()] = name;
+                        _channelNameMap[sNum.toDouble().toString()] = name;
+                        _channelNameMap[sNum.toStringAsFixed(3)] = name;
+                        int chNum = _extractChannelNumber(sNo, -1);
+                        if (chNum > 0) {
+                          _channelNameMap["channel_$chNum"] = name;
+                          _channelNameMap["Channel $chNum"] = name;
+                          if (sNum >= 10) {
+                            _channelNameMap[chNum.toString()] = name;
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            // Parse fertilizerSite from configMaker / getAsDefault
+            var rawSites = data['fertilizerSite'] ??
+                data['fertilizer_site'] ??
+                data['configMaker']?['fertilizerSite'];
+            if (rawSites is List) {
+              for (var site in rawSites) {
+                if (site is Map && site['channel'] is List) {
+                  for (var ch in site['channel']) {
+                    if (ch is Map) {
+                      var sNo = ch['sNo'];
+                      if (sNo != null) {
+                        String name = (ch['name'] ??
+                                _channelNameMap[sNo.toString()] ??
+                                '')
+                            .toString();
+                        bool exists = _fertilizerChannelsFromConfig.any((c) =>
+                            c['sNo']?.toString() == sNo.toString() ||
+                            double.tryParse(c['sNo']?.toString() ?? '') ==
+                                double.tryParse(sNo.toString()));
+                        if (!exists) {
+                          _fertilizerChannelsFromConfig.add({
+                            'sNo': sNo,
+                            'name': name.isNotEmpty ? name : "Channel $sNo",
+                            'objectId': AppConstants.channelObjectId,
+                            'objectName': 'Fertilizer Channel',
+                          });
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if (data['valve'] is List) {
+              for (var v in data['valve']) {
+                if (v is Map) {
+                  _registerConfigName(
+                      v['sNo'], (v['name'] ?? v['valveName'] ?? '').toString());
+                }
+              }
+            }
+            if (data['valves'] is List) {
+              for (var v in data['valves']) {
+                if (v is Map) {
+                  _registerConfigName(
+                      v['sNo'], (v['name'] ?? v['valveName'] ?? '').toString());
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint("Error fetching config names: $e");
+    }
+  }
+
+  void _parseCumulativeApiResponse(Map<String, dynamic> responseData) {
+    Map<String, CumulativeRowData> rowsMap = {};
+
+    // 1. Detect active channel sNos strictly from CentralFertilizerChannel and LocalFertilizerChannel
+    Set<String> seenCentralSNos = {};
+    Set<String> seenLocalSNos = {};
+
+    if (responseData['log'] is List) {
+      for (var logEntry in responseData['log']) {
+        var irr = logEntry['irrigation'];
+        if (irr is Map) {
+          if (irr['CentralFertilizerChannel'] is List) {
+            for (var c in irr['CentralFertilizerChannel']) {
+              if (c != null) {
+                for (var s in c.toString().split('_')) {
+                  String st = s.trim();
+                  if (st.isNotEmpty &&
+                      st != '-' &&
+                      double.tryParse(st) != null) {
+                    seenCentralSNos.add(st);
+                  }
+                }
+              }
+            }
+          } else if (irr['CentralFertilizerChannel'] != null) {
+            for (var s
+                in irr['CentralFertilizerChannel'].toString().split('_')) {
+              String st = s.trim();
+              if (st.isNotEmpty && st != '-' && double.tryParse(st) != null) {
+                seenCentralSNos.add(st);
+              }
+            }
+          }
+
+          if (irr['LocalFertilizerChannel'] is List) {
+            for (var c in irr['LocalFertilizerChannel']) {
+              if (c != null) {
+                for (var s in c.toString().split('_')) {
+                  String st = s.trim();
+                  if (st.isNotEmpty &&
+                      st != '-' &&
+                      double.tryParse(st) != null) {
+                    seenLocalSNos.add(st);
+                  }
+                }
+              }
+            }
+          } else if (irr['LocalFertilizerChannel'] != null) {
+            for (var s in irr['LocalFertilizerChannel'].toString().split('_')) {
+              String st = s.trim();
+              if (st.isNotEmpty && st != '-' && double.tryParse(st) != null) {
+                seenLocalSNos.add(st);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    List<double> centralSNos = seenCentralSNos
+        .map((s) => double.tryParse(s))
+        .whereType<double>()
+        .toList()
+      ..sort();
+
+    List<double> localSNos = seenLocalSNos
+        .map((s) => double.tryParse(s))
+        .whereType<double>()
+        .toList()
+      ..sort();
+
+    // 2. Pre-populate rowsMap strictly with the channel sNos present in CentralFertilizerChannel & LocalFertilizerChannel
+    for (int idx = 0; idx < centralSNos.length; idx++) {
+      double sNoVal = centralSNos[idx];
+      String sNoStr = sNoVal.toStringAsFixed(3);
+      int chNum = _extractChannelNumber(sNoStr, idx + 1);
+      String name = _resolveChannelDisplayName(
+        sNo: sNoVal,
+        isCentral: true,
+        chIdx: chNum - 1,
+      );
+      String rowKey = "C_$sNoStr";
+      rowsMap[rowKey] = CumulativeRowData(
+        key: rowKey,
+        channelName: name,
+        channelCategory: "Central Fertilizer",
+        channelSNo: sNoVal,
+        dayEntries: {},
+      );
+    }
+
+    for (int idx = 0; idx < localSNos.length; idx++) {
+      double sNoVal = localSNos[idx];
+      String sNoStr = sNoVal.toStringAsFixed(3);
+      int chNum = _extractChannelNumber(sNoStr, idx + 1);
+      String name = _resolveChannelDisplayName(
+        sNo: sNoVal,
+        isCentral: false,
+        chIdx: chNum - 1,
+      );
+      String rowKey = "L_$sNoStr";
+      rowsMap[rowKey] = CumulativeRowData(
+        key: rowKey,
+        channelName: name,
+        channelCategory: "Local Fertilizer",
+        channelSNo: sNoVal,
+        dayEntries: {},
+      );
+    }
+
+    // Parse log entries using CentralFertilizerChannel and LocalFertilizerChannel
+    if (responseData['log'] != null && responseData['log'] is List) {
+      List logs = responseData['log'];
+
+      for (var logEntry in logs) {
+        String rawLogDate = logEntry['logDate'] ?? '';
+        if (rawLogDate.isEmpty) continue;
+
+        DateTime parsedDate;
+        try {
+          parsedDate = DateFormat('yyyy-MM-dd').parse(rawLogDate);
+        } catch (_) {
+          parsedDate = DateTime.now();
+        }
+
+        var irrigation = logEntry['irrigation'];
+        if (irrigation == null) continue;
+
+        List recordDates = irrigation['Date'] ?? [];
+        List programSNos = irrigation['ProgramS_No'] ?? [];
+
+        List centralChannels = [];
+        if (irrigation['CentralFertilizerChannel'] is List) {
+          centralChannels = irrigation['CentralFertilizerChannel'];
+        } else if (irrigation['CentralFertilizerChannel'] != null) {
+          centralChannels = [irrigation['CentralFertilizerChannel']];
+        }
+
+        List centralDurations = [];
+        if (irrigation['CentralFertilizerChannelDuration'] is List) {
+          centralDurations = irrigation['CentralFertilizerChannelDuration'];
+        } else if (irrigation['CentralFertilizerChannelDuration'] != null) {
+          centralDurations = [irrigation['CentralFertilizerChannelDuration']];
+        }
+
+        List centralQuantities = [];
+        if (irrigation['CentralFertilizerChannelQuantity'] is List) {
+          centralQuantities = irrigation['CentralFertilizerChannelQuantity'];
+        } else if (irrigation['CentralFertilizerChannelQuantity'] != null) {
+          centralQuantities = [irrigation['CentralFertilizerChannelQuantity']];
+        }
+
+        List centralDurationsCompleted = [];
+        if (irrigation['CentralFertilizerChannelDurationCompleted'] is List) {
+          centralDurationsCompleted =
+              irrigation['CentralFertilizerChannelDurationCompleted'];
+        } else if (irrigation['CentralFertilizerChannelDurationCompleted'] !=
+            null) {
+          centralDurationsCompleted = [
+            irrigation['CentralFertilizerChannelDurationCompleted']
+          ];
+        }
+
+        List centralQuantitiesCompleted = [];
+        if (irrigation['CentralFertilizerChannelQuantityCompleted'] is List) {
+          centralQuantitiesCompleted =
+              irrigation['CentralFertilizerChannelQuantityCompleted'];
+        } else if (irrigation['CentralFertilizerChannelQuantityCompleted'] !=
+            null) {
+          centralQuantitiesCompleted = [
+            irrigation['CentralFertilizerChannelQuantityCompleted']
+          ];
+        }
+
+        List localChannels = [];
+        if (irrigation['LocalFertilizerChannel'] is List) {
+          localChannels = irrigation['LocalFertilizerChannel'];
+        } else if (irrigation['LocalFertilizerChannel'] != null) {
+          localChannels = [irrigation['LocalFertilizerChannel']];
+        }
+
+        List localDurations = [];
+        if (irrigation['LocalFertilizerChannelDuration'] is List) {
+          localDurations = irrigation['LocalFertilizerChannelDuration'];
+        } else if (irrigation['LocalFertilizerChannelDuration'] != null) {
+          localDurations = [irrigation['LocalFertilizerChannelDuration']];
+        }
+
+        List localQuantities = [];
+        if (irrigation['LocalFertilizerChannelQuantity'] is List) {
+          localQuantities = irrigation['LocalFertilizerChannelQuantity'];
+        } else if (irrigation['LocalFertilizerChannelQuantity'] != null) {
+          localQuantities = [irrigation['LocalFertilizerChannelQuantity']];
+        }
+
+        List localDurationsCompleted = [];
+        if (irrigation['LocalFertilizerChannelDurationCompleted'] is List) {
+          localDurationsCompleted =
+              irrigation['LocalFertilizerChannelDurationCompleted'];
+        } else if (irrigation['LocalFertilizerChannelDurationCompleted'] !=
+            null) {
+          localDurationsCompleted = [
+            irrigation['LocalFertilizerChannelDurationCompleted']
+          ];
+        }
+
+        List localQuantitiesCompleted = [];
+        if (irrigation['LocalFertilizerChannelQuantityCompleted'] is List) {
+          localQuantitiesCompleted =
+              irrigation['LocalFertilizerChannelQuantityCompleted'];
+        } else if (irrigation['LocalFertilizerChannelQuantityCompleted'] !=
+            null) {
+          localQuantitiesCompleted = [
+            irrigation['LocalFertilizerChannelQuantityCompleted']
+          ];
+        }
+
+        List actualStartTimes = irrigation['ActualStartTime'] ?? [];
+        List actualStopTimes = irrigation['ActualEndTime'] ?? [];
+
+        // Determine how many log entries in this record (by Date or channel arrays)
+        int baseLength = [
+          recordDates.length,
+          programSNos.length,
+          actualStartTimes.length,
+          actualStopTimes.length,
+          centralChannels.length,
+          centralDurations.length,
+          centralQuantities.length,
+          centralDurationsCompleted.length,
+          centralQuantitiesCompleted.length,
+          localChannels.length,
+          localDurations.length,
+          localQuantities.length,
+          localDurationsCompleted.length,
+          localQuantitiesCompleted.length,
+        ].fold(0, (max, len) => len > max ? len : max);
+
+        if (baseLength == 0) baseLength = 1;
+
+        for (int i = 0; i < baseLength; i++) {
+          String itemDateStr = (i < recordDates.length &&
+                  recordDates[i] != null &&
+                  recordDates[i].toString().isNotEmpty)
+              ? recordDates[i].toString()
+              : rawLogDate;
+
+          DateTime itemParsedDate;
+          try {
+            itemParsedDate = DateFormat('yyyy-MM-dd').parse(itemDateStr);
+          } catch (_) {
+            itemParsedDate = parsedDate;
+          }
+          String itemDateKey = DateFormat('yyyy-MM-dd').format(itemParsedDate);
+
+          String actualStart =
+              (i < actualStartTimes.length && actualStartTimes[i] != null)
+                  ? actualStartTimes[i].toString().trim()
+                  : '-';
+          String actualEnd =
+              (i < actualStopTimes.length && actualStopTimes[i] != null)
+                  ? actualStopTimes[i].toString().trim()
+                  : '-';
+
+          // Central Fertilizer — chanVal drives channel sNos, Duration/Quantity arrays drive planned & completed
+          dynamic cChanVal =
+              (i < centralChannels.length) ? centralChannels[i] : null;
+          dynamic cDurVal =
+              (i < centralDurations.length) ? centralDurations[i] : null;
+          dynamic cQtyVal =
+              (i < centralQuantities.length) ? centralQuantities[i] : null;
+          dynamic cDurCompVal = (i < centralDurationsCompleted.length)
+              ? centralDurationsCompleted[i]
+              : null;
+          dynamic cQtyCompVal = (i < centralQuantitiesCompleted.length)
+              ? centralQuantitiesCompleted[i]
+              : null;
+
+          _processFertilizerChannels(
+            rowsMap: rowsMap,
+            itemDateKey: itemDateKey,
+            isCentral: true,
+            chanVal: cChanVal,
+            plannedDurVal: cDurVal,
+            plannedQtyVal: cQtyVal,
+            durCompletedVal: cDurCompVal,
+            qtyCompletedVal: cQtyCompVal,
+            actualStart: actualStart,
+            actualEnd: actualEnd,
+          );
+
+          // Local Fertilizer — chanVal drives channel sNos, Duration/Quantity arrays drive planned & completed
+          dynamic lChanVal =
+              (i < localChannels.length) ? localChannels[i] : null;
+          dynamic lDurVal =
+              (i < localDurations.length) ? localDurations[i] : null;
+          dynamic lQtyVal =
+              (i < localQuantities.length) ? localQuantities[i] : null;
+          dynamic lDurCompVal = (i < localDurationsCompleted.length)
+              ? localDurationsCompleted[i]
+              : null;
+          dynamic lQtyCompVal = (i < localQuantitiesCompleted.length)
+              ? localQuantitiesCompleted[i]
+              : null;
+
+          _processFertilizerChannels(
+            rowsMap: rowsMap,
+            itemDateKey: itemDateKey,
+            isCentral: false,
+            chanVal: lChanVal,
+            plannedDurVal: lDurVal,
+            plannedQtyVal: lQtyVal,
+            durCompletedVal: lDurCompVal,
+            qtyCompletedVal: lQtyCompVal,
+            actualStart: actualStart,
+            actualEnd: actualEnd,
+          );
+        }
+      }
+    }
+
+    // Calculate total duration and quantity per row
+    for (var r in rowsMap.values) {
+      int sumSec = 0;
+      num sumQty = 0;
+      for (var d in r.dayEntries.values) {
+        sumSec += d.durationSeconds;
+        sumQty += d.quantity;
+      }
+      r.totalDurationSeconds = sumSec;
+      r.totalQuantity = sumQty;
+    }
+
+    // rowsMap contains strictly the channels present in CentralFertilizerChannel and LocalFertilizerChannel
+    List<CumulativeRowData> rows = rowsMap.values.toList();
+
+    // Sort rows: Central Fertilizer first, then Local Fertilizer, then by channelSNo
+    rows.sort((a, b) {
+      if (a.channelCategory != b.channelCategory) {
+        return a.channelCategory.compareTo(b.channelCategory);
+      }
+      return a.channelSNo.compareTo(b.channelSNo);
+    });
+
+    // Build dropdown options for Cumulative Log
+    Set<String> options = {'All Channels'};
+    Set<String> categories = {};
+    for (var r in rows) {
+      if (r.channelCategory.isNotEmpty) {
+        categories.add(r.channelCategory);
+      }
+    }
+    if (categories.length > 1) {
+      options.addAll(categories);
+    }
+    for (var r in rows) {
+      if (categories.length > 1) {
+        options.add("${r.channelCategory} - ${r.channelName}");
+      } else {
+        options.add(r.channelName);
+      }
+    }
+
+    if (mounted) {
+      setState(() {
+        _cumulativeRows = rows;
+        _cumulativeDropdownOptions = options.toList();
+        if (!_cumulativeDropdownOptions.contains(_selectedCumulativeFilter)) {
+          _selectedCumulativeFilter = 'All Channels';
+        }
+      });
+    }
+  }
+
+  void _processFertilizerChannels({
+    required Map<String, CumulativeRowData> rowsMap,
+    required String itemDateKey,
+    required bool isCentral,
+    required dynamic chanVal,
+    required dynamic plannedDurVal,
+    required dynamic plannedQtyVal,
+    required dynamic durCompletedVal,
+    required dynamic qtyCompletedVal,
+    String actualStart = '-',
+    String actualEnd = '-',
+  }) {
+    // Extract underscore-separated parts from a single value or list of values
+    List<String> extractParts(dynamic val) {
+      List<String> parts = [];
+      if (val == null) return parts;
+      if (val is List) {
+        for (var e in val) {
+          if (e != null) {
+            String s = e.toString().trim();
+            if (s.isNotEmpty && s != 'null') {
+              parts.addAll(s.split('_').map((p) => p.trim()));
+            }
+          }
+        }
+      } else {
+        String s = val.toString().trim();
+        if (s.isNotEmpty && s != 'null') {
+          parts.addAll(s.split('_').map((p) => p.trim()));
+        }
+      }
+      return parts;
+    }
+
+    // 1. Extract channel sNos strictly from CentralFertilizerChannel / LocalFertilizerChannel
+    //    Each element is e.g. "10.001_10.002_10.003_10.004"; skip "-" or non-numeric parts
+    List<String> chParts = extractParts(chanVal)
+        .where((p) => p.isNotEmpty && p != '-' && double.tryParse(p) != null)
+        .toList();
+
+    // If channel list is empty (e.g. LocalFertilizerChannel: ["-"]), nothing to display
+    if (chParts.isEmpty) return;
+
+    // 2. Extract completed duration/quantity parts (same underscore-separated format)
+    List<String> dCompParts = extractParts(durCompletedVal);
+    List<String> qCompParts = extractParts(qtyCompletedVal);
+    List<String> dPlanParts = extractParts(plannedDurVal);
+    List<String> qPlanParts = extractParts(plannedQtyVal);
+
+    // 3. For each channel sNo (by index), look up name from getAsDefault config and accumulate data
+    for (int chIdx = 0; chIdx < chParts.length; chIdx++) {
+      String sNoRaw = chParts[chIdx];
+      double sNoVal = double.parse(sNoRaw); // safe: filtered above
+      String sNoStr = sNoVal.toStringAsFixed(3);
+
+      // Completed duration at this index
+      String dComp = chIdx < dCompParts.length ? dCompParts[chIdx] : '';
+      int durCompSec = _parseDurationToSeconds(dComp);
+      int durSec = durCompSec > 1 ? durCompSec : 0;
+
+      // Completed quantity at this index
+      String qComp = chIdx < qCompParts.length ? qCompParts[chIdx] : '';
+      num qtyValNum = _parseQuantity(qComp);
+      if (qtyValNum < 0) qtyValNum = 0;
+
+      // Planned duration at this index
+      String dPlan = chIdx < dPlanParts.length ? dPlanParts[chIdx] : '';
+      int planDurSec = _parseDurationToSeconds(dPlan);
+
+      // Planned quantity at this index
+      String qPlan = chIdx < qPlanParts.length ? qPlanParts[chIdx] : '';
+      num planQtyNum = _parseQuantity(qPlan);
+      if (planQtyNum < 0) planQtyNum = 0;
+
+      // Resolve display name strictly from getAsDefault config (_fertilizerChannelsFromConfig / _channelNameMap)
+      // or default to Channel 1, Channel 2, Channel 3, Channel 4 (not Channel 10)
+      String channelName = _resolveChannelDisplayName(
+        sNo: sNoVal,
+        isCentral: isCentral,
+        chIdx: chIdx,
+      );
+
+      String category = isCentral ? "Central Fertilizer" : "Local Fertilizer";
+      String rowKey = "${isCentral ? 'C' : 'L'}_$sNoStr";
+
+      CumulativeRowData row = rowsMap.putIfAbsent(
+        rowKey,
+        () => CumulativeRowData(
+          key: rowKey,
+          channelName: channelName,
+          channelCategory: category,
+          channelSNo: sNoVal,
+          dayEntries: {},
+        ),
+      );
+
+      CumulativeDayData dayData = row.dayEntries.putIfAbsent(
+        itemDateKey,
+        () => CumulativeDayData(),
+      );
+
+      String formattedRunPlanDur = planDurSec > 0
+          ? SequenceDayData._formatSecondsToHMS(planDurSec)
+          : (dPlan.isNotEmpty && dPlan != '-' && dPlan != '00:00:00'
+              ? dPlan
+              : '-');
+      String formattedRunPlanQty = planQtyNum > 0
+          ? (planQtyNum % 1 == 0 ? "${planQtyNum.toInt()} L" : "$planQtyNum L")
+          : (qPlan.isNotEmpty && qPlan != '-' && qPlan != '0'
+              ? "$qPlan L"
+              : '-');
+
+      if (durSec > 0 || qtyValNum > 0 || planDurSec > 0 || planQtyNum > 0) {
+        dayData.hasRun = true;
+        dayData.runs.add(
+          CumulativeRunEntry(
+            actualStartTime: actualStart,
+            actualEndTime: actualEnd,
+            plannedDuration: formattedRunPlanDur,
+            plannedQuantity: formattedRunPlanQty,
+            plannedDurationSeconds: planDurSec,
+            plannedQuantityNum: planQtyNum,
+            durationSeconds: durSec,
+            quantity: qtyValNum,
+          ),
+        );
+      }
+
+      // Accumulate completed runs for that channel on this date
+      dayData.durationSeconds += durSec;
+      dayData.quantity += qtyValNum;
+
+      // Accumulate planned duration & quantity for that channel on this date
+      if (planDurSec > 0) {
+        dayData.plannedDurationSeconds += planDurSec;
+        dayData.plannedDuration =
+            SequenceDayData._formatSecondsToHMS(dayData.plannedDurationSeconds);
+      } else if (dPlan.isNotEmpty &&
+          dPlan != '-' &&
+          dPlan != 'null' &&
+          dPlan != '00:00:00') {
+        if (dayData.plannedDuration == '-' || dayData.plannedDuration.isEmpty) {
+          dayData.plannedDuration = dPlan;
+        } else if (!dayData.plannedDuration.split(', ').contains(dPlan)) {
+          dayData.plannedDuration += ", $dPlan";
+        }
+      }
+
+      if (planQtyNum > 0) {
+        dayData.plannedQuantityNum += planQtyNum;
+        dayData.plannedQuantity = _formatQuantity(dayData.plannedQuantityNum);
+      } else if (qPlan.isNotEmpty &&
+          qPlan != '-' &&
+          qPlan != 'null' &&
+          qPlan != '0') {
+        String formattedQ = (double.tryParse(qPlan) != null)
+            ? _formatQuantity(double.parse(qPlan))
+            : "$qPlan L";
+        if (dayData.plannedQuantity == '-' || dayData.plannedQuantity.isEmpty) {
+          dayData.plannedQuantity = formattedQ;
+        } else if (!dayData.plannedQuantity.split(', ').contains(formattedQ)) {
+          dayData.plannedQuantity += ", $formattedQ";
+        }
+      }
+    }
   }
 
   @override
@@ -629,9 +2017,19 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
               const SizedBox(height: 10),
               // Date Navigation Banner
               _buildDateNavigationBanner(context, primaryDark),
-              // Multi-Day Matrix Table (Fixed header, scrollable rows, fixed total footer)
+              // Multi-Day Matrix Table, Graph View, or Cumulative Log View
               Expanded(
-                child: _buildMultiDayMatrixTable(context),
+                child: _selectedLogTypeTab == 1
+                    ? (_selectedViewTab == 0
+                        ? _buildCumulativeLogMatrixTable(context)
+                        : _buildCumulativeLogGraphView(context))
+                    : (_selectedLogTypeTab == 2
+                        ? (_selectedViewTab == 0
+                            ? _buildPumpLogMatrixTable(context)
+                            : _buildPumpLogGraphView(context))
+                        : (_selectedViewTab == 0
+                            ? _buildMultiDayMatrixTable(context)
+                            : _buildZoneLogGraphView(context))),
               ),
             ],
           ),
@@ -642,6 +2040,148 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
 
   Future<void> _handleExcelExport(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    if (_selectedLogTypeTab == 2) {
+      List<CumulativeRowData> activeRows = _getFilteredPumpRows();
+      if (_dateColumns.isEmpty || activeRows.isEmpty) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "No records available to export"),
+        );
+        return;
+      }
+
+      Map<String, int> dailyRunTotals = {};
+      Map<String, int> dailyPowerOnTotals = {};
+      Map<String, int> dailyPowerOffTotals = {};
+      int grandTotalRunSec = 0;
+      int grandTotalPowerOnSec = 0;
+      int grandTotalPowerOffSec = 0;
+
+      for (var d in _dateColumns) {
+        String dKey = DateFormat('yyyy-MM-dd').format(d);
+        int dayRunSum = 0;
+        int dayPowerOnSum = 0;
+        int dayPowerOffSum = 0;
+
+        for (var r in activeRows) {
+          if (r.dayEntries.containsKey(dKey)) {
+            final entry = r.dayEntries[dKey]!;
+            dayRunSum += entry.durationSeconds;
+            dayPowerOnSum += entry.powerOnSeconds;
+            dayPowerOffSum += entry.powerOffSeconds;
+          }
+        }
+
+        dailyRunTotals[dKey] = dayRunSum;
+        dailyPowerOnTotals[dKey] = dayPowerOnSum;
+        dailyPowerOffTotals[dKey] = dayPowerOffSum;
+      }
+
+      for (var r in activeRows) {
+        grandTotalRunSec += r.totalDurationSeconds;
+        grandTotalPowerOnSec += r.totalPowerOnSeconds;
+        grandTotalPowerOffSec += r.totalPowerOffSeconds;
+      }
+
+      String fileName =
+          "PUMPLog_${DateFormat('yyyyMMdd').format(_fromDate)}_${DateFormat('yyyyMMdd').format(_toDate)}_${DateFormat('yyyyMMdd').format(DateTime.now())}";
+
+      String? res = await exportPumpLogMatrixToExcel(
+        dateColumns: _dateColumns,
+        rows: activeRows,
+        dailyRunTotals: dailyRunTotals,
+        dailyPowerOnTotals: dailyPowerOnTotals,
+        dailyPowerOffTotals: dailyPowerOffTotals,
+        grandTotalRunSeconds: grandTotalRunSec,
+        grandTotalPowerOnSeconds: grandTotalPowerOnSec,
+        grandTotalPowerOffSeconds: grandTotalPowerOffSec,
+        fileName: fileName,
+      );
+
+      if (res != null) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "Excel downloaded successfully: $res"),
+        );
+      } else {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "Failed to export Excel"),
+        );
+      }
+      return;
+    }
+    if (_selectedLogTypeTab == 1) {
+      var activeRows = _getFilteredCumulativeRows();
+      if (_dateColumns.isEmpty || activeRows.isEmpty) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "No records available to export"),
+        );
+        return;
+      }
+
+      Map<String, int> dailyTotals = {};
+      Map<String, num> dailyTotalQuantities = {};
+      int grandTotalSeconds = 0;
+      num grandTotalQuantity = 0;
+      for (var d in _dateColumns) {
+        String dKey = DateFormat('yyyy-MM-dd').format(d);
+        int daySum = 0;
+        num dayQty = 0;
+        for (var r in activeRows) {
+          if (r.dayEntries.containsKey(dKey)) {
+            daySum += (r.dayEntries[dKey]!.durationSeconds as num).toInt();
+            dayQty += r.dayEntries[dKey]!.quantity;
+          }
+        }
+        dailyTotals[dKey] = daySum;
+        dailyTotalQuantities[dKey] = dayQty;
+        grandTotalSeconds += daySum;
+        grandTotalQuantity += dayQty;
+      }
+
+      List<SequenceRowData> exportRows = activeRows.map((c) {
+        Map<String, SequenceDayData> dayEntries = {};
+        c.dayEntries.forEach((k, v) {
+          dayEntries[k] = SequenceDayData(
+            durationQtySeconds: v.durationSeconds,
+            quantityCompleted: v.quantity,
+            hasRun: v.hasRun,
+          );
+        });
+        return SequenceRowData(
+          key: c.key,
+          progName: c.channelCategory,
+          progSNo: 1,
+          seqName: c.channelName,
+          dayEntries: dayEntries,
+          totalDurationSeconds: c.totalDurationSeconds,
+          totalQuantity: c.totalQuantity,
+        );
+      }).toList();
+
+      String fileName =
+          "CHANNELLog_${DateFormat('yyyyMMdd').format(_fromDate)}_${DateFormat('yyyyMMdd').format(_toDate)}_${DateFormat('yyyyMMdd').format(DateTime.now())}";
+
+      String? res = await exportZoneLogMatrixToExcel(
+        dateColumns: _dateColumns,
+        rows: exportRows,
+        dailyTotals: dailyTotals,
+        dailyTotalQuantities: dailyTotalQuantities,
+        grandTotalSeconds: grandTotalSeconds,
+        grandTotalQuantity: grandTotalQuantity,
+        fileName: fileName,
+      );
+
+      if (res != null) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "Excel downloaded successfully: $res"),
+        );
+      } else {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "Failed to export Excel"),
+        );
+      }
+      return;
+    }
+
     var filteredRows = _getFilteredSequenceRows();
     if (_dateColumns.isEmpty || filteredRows.isEmpty) {
       messenger.showSnackBar(
@@ -650,19 +2190,25 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       return;
     }
 
-    // Calculate daily total durations
+    // Calculate daily total durations and quantities
     Map<String, int> dailyTotals = {};
+    Map<String, num> dailyTotalQuantities = {};
     int grandTotalSeconds = 0;
+    num grandTotalQuantity = 0;
     for (var d in _dateColumns) {
       String dKey = DateFormat('yyyy-MM-dd').format(d);
       int daySum = 0;
+      num dayQty = 0;
       for (var r in filteredRows) {
         if (r.dayEntries.containsKey(dKey)) {
-          daySum += r.dayEntries[dKey]!.durationQtySeconds;
+          daySum += r.dayEntries[dKey]!.durationCompletedSeconds;
+          dayQty += r.dayEntries[dKey]!.quantityCompleted;
         }
       }
       dailyTotals[dKey] = daySum;
+      dailyTotalQuantities[dKey] = dayQty;
       grandTotalSeconds += daySum;
+      grandTotalQuantity += dayQty;
     }
 
     String sanitizeName = (_selectedProgramFilter != 'All Programs'
@@ -676,7 +2222,9 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       dateColumns: _dateColumns,
       rows: filteredRows,
       dailyTotals: dailyTotals,
+      dailyTotalQuantities: dailyTotalQuantities,
       grandTotalSeconds: grandTotalSeconds,
+      grandTotalQuantity: grandTotalQuantity,
       fileName: fileName,
     );
 
@@ -689,6 +2237,267 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
         CustomSnackBar(message: "Failed to export Excel"),
       );
     }
+  }
+
+  Future<void> _handlePdfExport(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (_selectedLogTypeTab == 2) {
+      List<CumulativeRowData> activeRows = _getFilteredPumpRows();
+      if (_dateColumns.isEmpty || activeRows.isEmpty) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "No records available to export"),
+        );
+        return;
+      }
+
+      Map<String, int> dailyRunTotals = {};
+      Map<String, int> dailyPowerOnTotals = {};
+      Map<String, int> dailyPowerOffTotals = {};
+      int grandTotalRunSec = 0;
+      int grandTotalPowerOnSec = 0;
+      int grandTotalPowerOffSec = 0;
+
+      for (var d in _dateColumns) {
+        String dKey = DateFormat('yyyy-MM-dd').format(d);
+        int dayRunSum = 0;
+        int dayPowerOnSum = 0;
+        int dayPowerOffSum = 0;
+
+        for (var r in activeRows) {
+          if (r.dayEntries.containsKey(dKey)) {
+            final entry = r.dayEntries[dKey]!;
+            dayRunSum += entry.durationSeconds;
+            dayPowerOnSum += entry.powerOnSeconds;
+            dayPowerOffSum += entry.powerOffSeconds;
+          }
+        }
+
+        dailyRunTotals[dKey] = dayRunSum;
+        dailyPowerOnTotals[dKey] = dayPowerOnSum;
+        dailyPowerOffTotals[dKey] = dayPowerOffSum;
+      }
+
+      for (var r in activeRows) {
+        grandTotalRunSec += r.totalDurationSeconds;
+        grandTotalPowerOnSec += r.totalPowerOnSeconds;
+        grandTotalPowerOffSec += r.totalPowerOffSeconds;
+      }
+
+      String fileName =
+          "PUMPLog_${DateFormat('yyyyMMdd').format(_fromDate)}_${DateFormat('yyyyMMdd').format(_toDate)}_${DateFormat('yyyyMMdd').format(DateTime.now())}";
+
+      String? res = await exportPumpLogMatrixToPdf(
+        dateColumns: _dateColumns,
+        rows: activeRows,
+        dailyRunTotals: dailyRunTotals,
+        dailyPowerOnTotals: dailyPowerOnTotals,
+        dailyPowerOffTotals: dailyPowerOffTotals,
+        grandTotalRunSeconds: grandTotalRunSec,
+        grandTotalPowerOnSeconds: grandTotalPowerOnSec,
+        grandTotalPowerOffSeconds: grandTotalPowerOffSec,
+        fileName: fileName,
+      );
+
+      if (res != null) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "PDF downloaded successfully: $res"),
+        );
+      } else {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "Failed to export PDF"),
+        );
+      }
+      return;
+    }
+    if (_selectedLogTypeTab == 1) {
+      var activeRows = _getFilteredCumulativeRows();
+      if (_dateColumns.isEmpty || activeRows.isEmpty) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "No records available to export"),
+        );
+        return;
+      }
+
+      Map<String, int> dailyTotals = {};
+      Map<String, num> dailyTotalQuantities = {};
+      int grandTotalSeconds = 0;
+      num grandTotalQuantity = 0;
+      for (var d in _dateColumns) {
+        String dKey = DateFormat('yyyy-MM-dd').format(d);
+        int daySum = 0;
+        num dayQty = 0;
+        for (var r in activeRows) {
+          if (r.dayEntries.containsKey(dKey)) {
+            daySum += (r.dayEntries[dKey]!.durationSeconds as num).toInt();
+            dayQty += r.dayEntries[dKey]!.quantity;
+          }
+        }
+        dailyTotals[dKey] = daySum;
+        dailyTotalQuantities[dKey] = dayQty;
+        grandTotalSeconds += daySum;
+        grandTotalQuantity += dayQty;
+      }
+
+      List<SequenceRowData> exportRows = activeRows.map((c) {
+        Map<String, SequenceDayData> dayEntries = {};
+        c.dayEntries.forEach((k, v) {
+          dayEntries[k] = SequenceDayData(
+            durationQtySeconds: v.durationSeconds,
+            quantityCompleted: v.quantity,
+            hasRun: v.hasRun,
+          );
+        });
+        return SequenceRowData(
+          key: c.key,
+          progName: c.channelCategory,
+          progSNo: 1,
+          seqName: c.channelName,
+          dayEntries: dayEntries,
+          totalDurationSeconds: c.totalDurationSeconds,
+          totalQuantity: c.totalQuantity,
+        );
+      }).toList();
+
+      String fileName =
+          "CumulativeLog_${DateFormat('yyyyMMdd').format(_fromDate)}_${DateFormat('yyyyMMdd').format(_toDate)}";
+
+      String? res = await exportZoneLogMatrixToPdf(
+        dateColumns: _dateColumns,
+        rows: exportRows,
+        dailyTotals: dailyTotals,
+        dailyTotalQuantities: dailyTotalQuantities,
+        grandTotalSeconds: grandTotalSeconds,
+        grandTotalQuantity: grandTotalQuantity,
+        fileName: fileName,
+      );
+
+      if (res != null) {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "PDF downloaded successfully: $res"),
+        );
+      } else {
+        messenger.showSnackBar(
+          CustomSnackBar(message: "Failed to export PDF"),
+        );
+      }
+      return;
+    }
+
+    var filteredRows = _getFilteredSequenceRows();
+    if (_dateColumns.isEmpty || filteredRows.isEmpty) {
+      messenger.showSnackBar(
+        CustomSnackBar(message: "No records available to export"),
+      );
+      return;
+    }
+
+    Map<String, int> dailyTotals = {};
+    Map<String, num> dailyTotalQuantities = {};
+    int grandTotalSeconds = 0;
+    num grandTotalQuantity = 0;
+    for (var d in _dateColumns) {
+      String dKey = DateFormat('yyyy-MM-dd').format(d);
+      int daySum = 0;
+      num dayQty = 0;
+      for (var r in filteredRows) {
+        if (r.dayEntries.containsKey(dKey)) {
+          daySum += r.dayEntries[dKey]!.durationCompletedSeconds;
+          dayQty += r.dayEntries[dKey]!.quantityCompleted;
+        }
+      }
+      dailyTotals[dKey] = daySum;
+      dailyTotalQuantities[dKey] = dayQty;
+      grandTotalSeconds += daySum;
+      grandTotalQuantity += dayQty;
+    }
+
+    String sanitizeName = (_selectedProgramFilter != 'All Programs'
+            ? _selectedProgramFilter
+            : 'ZoneLog_${DateFormat('yyyyMMdd').format(_fromDate)}_${DateFormat('yyyyMMdd').format(_toDate)}')
+        .replaceAll(RegExp(r'[^\w\s\-]'), '_');
+    String fileName =
+        "${sanitizeName}_${DateFormat('yyyyMMdd').format(DateTime.now())}";
+
+    String? res = await exportZoneLogMatrixToPdf(
+      dateColumns: _dateColumns,
+      rows: filteredRows,
+      dailyTotals: dailyTotals,
+      dailyTotalQuantities: dailyTotalQuantities,
+      grandTotalSeconds: grandTotalSeconds,
+      grandTotalQuantity: grandTotalQuantity,
+      fileName: fileName,
+    );
+
+    if (res != null) {
+      messenger.showSnackBar(
+        CustomSnackBar(message: "PDF downloaded successfully: $res"),
+      );
+    } else {
+      messenger.showSnackBar(
+        CustomSnackBar(message: "Failed to export PDF"),
+      );
+    }
+  }
+
+  Future<void> _selectDateRange(BuildContext context) async {
+    DateTime tempStart = _fromDate;
+    DateTime tempEnd = _toDate;
+
+    await showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text(
+            'Date Picker',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          ),
+          content: StatefulBuilder(
+            builder: (BuildContext context, StateSetter stateSetter) {
+              return SizedBox(
+                width: 250,
+                height: 280,
+                child: SfDateRangePicker(
+                  selectionMode: DateRangePickerSelectionMode.range,
+                  initialSelectedRange: PickerDateRange(_fromDate, _toDate),
+                  onSelectionChanged:
+                      (DateRangePickerSelectionChangedArgs args) {
+                    if (args.value is PickerDateRange) {
+                      final PickerDateRange range =
+                          args.value as PickerDateRange;
+                      if (range.startDate != null) {
+                        tempStart = range.startDate!;
+                        tempEnd = range.endDate ?? range.startDate!;
+                      }
+                    }
+                  },
+                ),
+              );
+            },
+          ),
+          actions: [
+            CustomMaterialButton(
+              title: 'Cancel',
+              outlined: true,
+              onPressed: () {
+                Navigator.pop(context);
+              },
+            ),
+            CustomMaterialButton(
+              title: 'OK',
+              onPressed: () {
+                setState(() {
+                  _fromDate = tempStart;
+                  _toDate = tempEnd;
+                });
+                Navigator.pop(context);
+                fetchZoneLogApi();
+                fetchPumpLogApi();
+              },
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Widget _buildFilterCard(BuildContext context) {
@@ -714,200 +2523,157 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Row 1: From Date & To Date side-by-side
+                // Row 1: Date Range Selection
                 Row(
                   children: [
-                    // From Date
+                    const Text("Date Range",
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 12)),
+                    const SizedBox(width: 6),
                     Expanded(
-                      child: Row(
-                        children: [
-                          const Text("From Date",
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 12)),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () async {
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: _fromDate,
-                                  firstDate: DateTime(2025),
-                                  lastDate: DateTime(2030),
-                                );
-                                if (picked != null) {
-                                  setState(() {
-                                    _fromDate = picked;
-                                  });
-                                }
-                              },
-                              child: Container(
-                                height: 36,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 4),
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                      color: const Color(0xFFCBD5E1)),
-                                  borderRadius: BorderRadius.circular(6),
-                                  color: Colors.white,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                        DateFormat('dd MMM yyyy')
-                                            .format(_fromDate),
-                                        style: const TextStyle(fontSize: 11.5)),
-                                    const Icon(Icons.calendar_today,
-                                        size: 14, color: Color(0xFF64748B)),
-                                  ],
+                      child: InkWell(
+                        onTap: () => _selectDateRange(context),
+                        child: Container(
+                          height: 36,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            border: Border.all(color: const Color(0xFFCBD5E1)),
+                            borderRadius: BorderRadius.circular(6),
+                            color: Colors.white,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  "${DateFormat('dd MMM yyyy').format(_fromDate)} - ${DateFormat('dd MMM yyyy').format(_toDate)}",
+                                  style: const TextStyle(fontSize: 11.5),
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                            ),
+                              const Icon(Icons.calendar_today,
+                                  size: 14, color: Color(0xFF64748B)),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // To Date
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Text("To Date",
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 12)),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: InkWell(
-                              onTap: () async {
-                                final picked = await showDatePicker(
-                                  context: context,
-                                  initialDate: _toDate,
-                                  firstDate: DateTime(2025),
-                                  lastDate: DateTime(2030),
-                                );
-                                if (picked != null) {
-                                  setState(() {
-                                    _toDate = picked;
-                                  });
-                                }
-                              },
-                              child: Container(
-                                height: 36,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 6, vertical: 4),
-                                decoration: BoxDecoration(
-                                  border: Border.all(
-                                      color: const Color(0xFFCBD5E1)),
-                                  borderRadius: BorderRadius.circular(6),
-                                  color: Colors.white,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                        DateFormat('dd MMM yyyy')
-                                            .format(_toDate),
-                                        style: const TextStyle(fontSize: 11.5)),
-                                    const Icon(Icons.calendar_today,
-                                        size: 14, color: Color(0xFF64748B)),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 8),
-                // Row 2: Program Filter & Action Buttons
+                // Row 2: Program Filter (only for Zone Log tab) & Excel Button
                 Row(
                   children: [
-                    // Program Dropdown
-                    Expanded(
-                      child: Row(
-                        children: [
-                          const Text("Program",
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold, fontSize: 12)),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Container(
-                              height: 36,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 6),
-                              decoration: BoxDecoration(
-                                border:
-                                    Border.all(color: const Color(0xFFCBD5E1)),
-                                borderRadius: BorderRadius.circular(6),
-                                color: Colors.white,
-                              ),
-                              child: DropdownButtonHideUnderline(
-                                child: DropdownButton<String>(
-                                  value: _programDropdownOptions
-                                          .contains(_selectedProgramFilter)
-                                      ? _selectedProgramFilter
-                                      : 'All Programs',
-                                  isDense: true,
-                                  isExpanded: true,
-                                  items: _programDropdownOptions
-                                      .map((e) => DropdownMenuItem(
-                                          value: e,
-                                          child: Text(e,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontSize: 11.5))))
-                                      .toList(),
-                                  onChanged: (val) {
-                                    if (val != null) {
-                                      setState(() {
-                                        _selectedProgramFilter = val;
-                                      });
-                                    }
-                                  },
+                    if (_selectedLogTypeTab == 0) ...[
+                      // Program Dropdown
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Text("Program",
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 12)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Container(
+                                height: 36,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: const Color(0xFFCBD5E1)),
+                                  borderRadius: BorderRadius.circular(6),
+                                  color: Colors.white,
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: _programDropdownOptions
+                                            .contains(_selectedProgramFilter)
+                                        ? _selectedProgramFilter
+                                        : 'All Programs',
+                                    isDense: true,
+                                    isExpanded: true,
+                                    items: _programDropdownOptions
+                                        .map((e) => DropdownMenuItem(
+                                            value: e,
+                                            child: Text(e,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontSize: 11.5))))
+                                        .toList(),
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        setState(() {
+                                          _selectedProgramFilter = val;
+                                        });
+                                      }
+                                    },
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    // Filter Button
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1E88E5),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 0),
-                        minimumSize: const Size(0, 36),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6)),
-                      ),
-                      onPressed: () => fetchZoneLogApi(),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.filter_alt_outlined,
-                              size: 14, color: Colors.white),
-                          SizedBox(width: 3),
-                          Text("Filter",
-                              style: TextStyle(
+                      const SizedBox(width: 6),
+                    ] else if (_selectedLogTypeTab == 2) ...[
+                      // Pump Dropdown
+                      Expanded(
+                        child: Row(
+                          children: [
+                            const Text("Pump",
+                                style: TextStyle(
+                                    fontWeight: FontWeight.bold, fontSize: 12)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Container(
+                                height: 36,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                decoration: BoxDecoration(
+                                  border: Border.all(
+                                      color: const Color(0xFFCBD5E1)),
+                                  borderRadius: BorderRadius.circular(6),
                                   color: Colors.white,
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 11.5)),
-                        ],
+                                ),
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: _pumpDropdownOptions
+                                            .contains(_selectedPumpFilter)
+                                        ? _selectedPumpFilter
+                                        : 'All Pumps',
+                                    isDense: true,
+                                    isExpanded: true,
+                                    items: _pumpDropdownOptions
+                                        .map((e) => DropdownMenuItem(
+                                            value: e,
+                                            child: Text(e,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontSize: 11.5))))
+                                        .toList(),
+                                    onChanged: (val) {
+                                      if (val != null) {
+                                        setState(() {
+                                          _selectedPumpFilter = val;
+                                        });
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 4),
-
+                      const SizedBox(width: 6),
+                    ] else
+                      const Spacer(),
                     // Excel Button
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 0),
+                            horizontal: 8, vertical: 0),
                         minimumSize: const Size(0, 36),
                         side: const BorderSide(color: Color(0xFF2E7D32)),
                         backgroundColor: Colors.white,
@@ -929,6 +2695,33 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                         ],
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    // PDF Button
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 0),
+                        minimumSize: const Size(0, 36),
+                        side: const BorderSide(color: Color(0xFFC62828)),
+                        backgroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6)),
+                      ),
+                      onPressed: () => _handlePdfExport(context),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.picture_as_pdf,
+                              size: 13, color: Color(0xFFC62828)),
+                          SizedBox(width: 3),
+                          Text("PDF",
+                              style: TextStyle(
+                                  color: Color(0xFFC62828),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -941,28 +2734,16 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
             runSpacing: 10,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              // From Date Picker
+              // Date Range Picker
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text("From Date",
+                  const Text("Date Range",
                       style:
                           TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                   const SizedBox(width: 8),
                   InkWell(
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _fromDate,
-                        firstDate: DateTime(2025),
-                        lastDate: DateTime(2030),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          _fromDate = picked;
-                        });
-                      }
-                    },
+                    onTap: () => _selectDateRange(context),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 8),
@@ -972,9 +2753,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                         color: Colors.white,
                       ),
                       child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(DateFormat('dd MMM yyyy').format(_fromDate),
-                              style: const TextStyle(fontSize: 13)),
+                          Text(
+                            "${DateFormat('dd MMM yyyy').format(_fromDate)} - ${DateFormat('dd MMM yyyy').format(_toDate)}",
+                            style: const TextStyle(fontSize: 13),
+                          ),
                           const SizedBox(width: 8),
                           const Icon(Icons.calendar_today,
                               size: 16, color: Color(0xFF64748B)),
@@ -984,116 +2768,91 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                   ),
                 ],
               ),
-              // To Date Picker
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text("To Date",
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () async {
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: _toDate,
-                        firstDate: DateTime(2025),
-                        lastDate: DateTime(2030),
-                      );
-                      if (picked != null) {
-                        setState(() {
-                          _toDate = picked;
-                        });
-                      }
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: const Color(0xFFCBD5E1)),
-                        borderRadius: BorderRadius.circular(6),
-                        color: Colors.white,
-                      ),
-                      child: Row(
-                        children: [
-                          Text(DateFormat('dd MMM yyyy').format(_toDate),
-                              style: const TextStyle(fontSize: 13)),
-                          const SizedBox(width: 8),
-                          const Icon(Icons.calendar_today,
-                              size: 16, color: Color(0xFF64748B)),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              // Program Filter Dropdown
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text("Program",
-                      style:
-                          TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(width: 8),
-                  Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      border: Border.all(color: const Color(0xFFCBD5E1)),
-                      borderRadius: BorderRadius.circular(6),
-                      color: Colors.white,
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _programDropdownOptions
-                                .contains(_selectedProgramFilter)
-                            ? _selectedProgramFilter
-                            : 'All Programs',
-                        isDense: true,
-                        items: _programDropdownOptions
-                            .map((e) => DropdownMenuItem(
-                                value: e,
-                                child: Text(e,
-                                    style: const TextStyle(fontSize: 13))))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedProgramFilter = val;
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-
-              // Filter Button
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF1E88E5),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6)),
-                    ),
-                    onPressed: () {
-                      fetchZoneLogApi();
-                    },
-                    icon: const Icon(Icons.filter_alt_outlined,
-                        size: 16, color: Colors.white),
-                    label: const Text("Filter",
+              // Program Filter Dropdown (only for Zone Log tab)
+              if (_selectedLogTypeTab == 0)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text("Program",
                         style: TextStyle(
-                            color: Colors.white, fontWeight: FontWeight.bold)),
-                  ),
-                ],
-              ),
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(width: 8),
+                    Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                        borderRadius: BorderRadius.circular(6),
+                        color: Colors.white,
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _programDropdownOptions
+                                  .contains(_selectedProgramFilter)
+                              ? _selectedProgramFilter
+                              : 'All Programs',
+                          isDense: true,
+                          items: _programDropdownOptions
+                              .map((e) => DropdownMenuItem(
+                                  value: e,
+                                  child: Text(e,
+                                      style: const TextStyle(fontSize: 13))))
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedProgramFilter = val;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else if (_selectedLogTypeTab == 2)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text("Pump",
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(width: 8),
+                    Container(
+                      height: 36,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFFCBD5E1)),
+                        borderRadius: BorderRadius.circular(6),
+                        color: Colors.white,
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value:
+                              _pumpDropdownOptions.contains(_selectedPumpFilter)
+                                  ? _selectedPumpFilter
+                                  : 'All Pumps',
+                          isDense: true,
+                          items: _pumpDropdownOptions
+                              .map((e) => DropdownMenuItem(
+                                  value: e,
+                                  child: Text(e,
+                                      style: const TextStyle(fontSize: 13))))
+                              .toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedPumpFilter = val;
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
 
-              // Excel Export Button
+              // Export Buttons
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1113,6 +2872,23 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                             fontSize: 11,
                             fontWeight: FontWeight.bold)),
                   ),
+                  const SizedBox(width: 6),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      side: const BorderSide(color: Color(0xFFC62828)),
+                      backgroundColor: Colors.white,
+                    ),
+                    onPressed: () => _handlePdfExport(context),
+                    icon: const Icon(Icons.picture_as_pdf,
+                        size: 14, color: Color(0xFFC62828)),
+                    label: const Text("PDF",
+                        style: TextStyle(
+                            color: Color(0xFFC62828),
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold)),
+                  ),
                 ],
               ),
             ],
@@ -1124,7 +2900,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
 
   Widget _buildDateNavigationBanner(BuildContext context, Color primaryDark) {
     return Container(
-      height: 42,
+      constraints: const BoxConstraints(minHeight: 44),
       decoration: const BoxDecoration(
         color: Color(0xFF00695C),
         borderRadius: BorderRadius.only(
@@ -1132,23 +2908,1716 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
           topRight: Radius.circular(6),
         ),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              // Row(
+              //   mainAxisSize: MainAxisSize.min,
+              //   children: [
+              //     const Icon(Icons.table_chart, size: 16, color: Colors.white),
+              //     const SizedBox(width: 8),
+              //     Text(
+              //       "Zone Log (${DateFormat('dd MMM yyyy').format(_fromDate)} - ${DateFormat('dd MMM yyyy').format(_toDate)})",
+              //       style: const TextStyle(
+              //         color: Colors.white,
+              //         fontWeight: FontWeight.bold,
+              //         fontSize: 13,
+              //       ),
+              //     ),
+              //   ],
+              // ),
+              // Left side: View tabs (Table View / Graph View)
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                padding: const EdgeInsets.all(2),
+                // ignore: prefer_const_constructors
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  // ignore: prefer_const_literals_to_create_immutables
+                  children: [
+                    // InkWell(
+                    //   onTap: () {
+                    //     if (_selectedViewTab != 0) {
+                    //       setState(() {
+                    //         _selectedViewTab = 0;
+                    //       });
+                    //     }
+                    //   },
+                    //   borderRadius: BorderRadius.circular(4),
+                    //   child: Container(
+                    //     padding: const EdgeInsets.symmetric(
+                    //         horizontal: 10, vertical: 5),
+                    //     decoration: BoxDecoration(
+                    //       color: _selectedViewTab == 0
+                    //           ? Colors.white
+                    //           : Colors.transparent,
+                    //       borderRadius: BorderRadius.circular(4),
+                    //       boxShadow: _selectedViewTab == 0
+                    //           ? const [
+                    //               BoxShadow(
+                    //                 color: Colors.black12,
+                    //                 blurRadius: 2,
+                    //                 offset: Offset(0, 1),
+                    //               )
+                    //             ]
+                    //           : null,
+                    //     ),
+                    //     child: Row(
+                    //       mainAxisSize: MainAxisSize.min,
+                    //       children: [
+                    //         Icon(
+                    //           Icons.table_rows_outlined,
+                    //           size: 14,
+                    //           color: _selectedViewTab == 0
+                    //               ? const Color(0xFF00695C)
+                    //               : Colors.white,
+                    //         ),
+                    //         const SizedBox(width: 5),
+                    //         Text(
+                    //           "Table View",
+                    //           style: TextStyle(
+                    //             fontSize: 11.5,
+                    //             fontWeight: _selectedViewTab == 0
+                    //                 ? FontWeight.bold
+                    //                 : FontWeight.w500,
+                    //             color: _selectedViewTab == 0
+                    //                 ? const Color(0xFF00695C)
+                    //                 : Colors.white,
+                    //           ),
+                    //         ),
+                    //       ],
+                    //     ),
+                    //   ),
+                    // ),
+                    // const SizedBox(width: 2),
+                    // InkWell(
+                    //   onTap: () {
+                    //     if (_selectedViewTab != 1) {
+                    //       setState(() {
+                    //         _selectedViewTab = 1;
+                    //       });
+                    //     }
+                    //   },
+                    //   borderRadius: BorderRadius.circular(4),
+                    //   child: Container(
+                    //     padding: const EdgeInsets.symmetric(
+                    //         horizontal: 10, vertical: 5),
+                    //     decoration: BoxDecoration(
+                    //       color: _selectedViewTab == 1
+                    //           ? Colors.white
+                    //           : Colors.transparent,
+                    //       borderRadius: BorderRadius.circular(4),
+                    //       boxShadow: _selectedViewTab == 1
+                    //           ? const [
+                    //               BoxShadow(
+                    //                 color: Colors.black12,
+                    //                 blurRadius: 2,
+                    //                 offset: Offset(0, 1),
+                    //               )
+                    //             ]
+                    //           : null,
+                    //     ),
+                    //     child: Row(
+                    //       mainAxisSize: MainAxisSize.min,
+                    //       children: [
+                    //         Icon(
+                    //           Icons.bar_chart_rounded,
+                    //           size: 14,
+                    //           color: _selectedViewTab == 1
+                    //               ? const Color(0xFF00695C)
+                    //               : Colors.white,
+                    //         ),
+                    //         const SizedBox(width: 5),
+                    //         Text(
+                    //           "Graph View",
+                    //           style: TextStyle(
+                    //             fontSize: 11.5,
+                    //             fontWeight: _selectedViewTab == 1
+                    //                 ? FontWeight.bold
+                    //                 : FontWeight.w500,
+                    //             color: _selectedViewTab == 1
+                    //                 ? const Color(0xFF00695C)
+                    //                 : Colors.white,
+                    //           ),
+                    //         ),
+                    //       ],
+                    //     ),
+                    //   ),
+                    // ),
+                  ],
+                ),
+              ),
+
+              // Zone Log & Cumulative Log Toggle Tabs (Right Corner)
+              Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                padding: const EdgeInsets.all(2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    InkWell(
+                      onTap: () {
+                        if (_selectedLogTypeTab != 0) {
+                          setState(() {
+                            _selectedLogTypeTab = 0;
+                          });
+                          if (_verticalScrollController.hasClients) {
+                            _verticalScrollController.jumpTo(0);
+                          }
+                          if (_horizontalScrollController.hasClients) {
+                            _horizontalScrollController.jumpTo(0);
+                          }
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _selectedLogTypeTab == 0
+                              ? Colors.white
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(4),
+                          boxShadow: _selectedLogTypeTab == 0
+                              ? const [
+                                  BoxShadow(
+                                    color: Colors.black12,
+                                    blurRadius: 2,
+                                    offset: Offset(0, 1),
+                                  )
+                                ]
+                              : null,
+                        ),
+                        child: Text(
+                          "Zone",
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: _selectedLogTypeTab == 0
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: _selectedLogTypeTab == 0
+                                ? const Color(0xFF00695C)
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    InkWell(
+                      onTap: () {
+                        if (_selectedLogTypeTab != 1) {
+                          setState(() {
+                            _selectedLogTypeTab = 1;
+                            _selectedCumulativeFilter = 'All Channels';
+                          });
+                          if (_verticalScrollController.hasClients) {
+                            _verticalScrollController.jumpTo(0);
+                          }
+                          if (_horizontalScrollController.hasClients) {
+                            _horizontalScrollController.jumpTo(0);
+                          }
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _selectedLogTypeTab == 1
+                              ? Colors.white
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(4),
+                          boxShadow: _selectedLogTypeTab == 1
+                              ? const [
+                                  BoxShadow(
+                                    color: Colors.black12,
+                                    blurRadius: 2,
+                                    offset: Offset(0, 1),
+                                  )
+                                ]
+                              : null,
+                        ),
+                        child: Text(
+                          "Channel",
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: _selectedLogTypeTab == 1
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: _selectedLogTypeTab == 1
+                                ? const Color(0xFF00695C)
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 2),
+                    InkWell(
+                      onTap: () {
+                        if (_selectedLogTypeTab != 2) {
+                          setState(() {
+                            _selectedLogTypeTab = 2;
+                            _selectedPumpFilter = 'All Pumps';
+                          });
+                          if (_verticalScrollController.hasClients) {
+                            _verticalScrollController.jumpTo(0);
+                          }
+                          if (_horizontalScrollController.hasClients) {
+                            _horizontalScrollController.jumpTo(0);
+                          }
+                          fetchPumpLogApi();
+                        }
+                      },
+                      borderRadius: BorderRadius.circular(4),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _selectedLogTypeTab == 2
+                              ? Colors.white
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(4),
+                          boxShadow: _selectedLogTypeTab == 2
+                              ? const [
+                                  BoxShadow(
+                                    color: Colors.black12,
+                                    blurRadius: 2,
+                                    offset: Offset(0, 1),
+                                  )
+                                ]
+                              : null,
+                        ),
+                        child: Text(
+                          "Pump",
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: _selectedLogTypeTab == 2
+                                ? FontWeight.bold
+                                : FontWeight.w500,
+                            color: _selectedLogTypeTab == 2
+                                ? const Color(0xFF00695C)
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildCumulativeLogMatrixTable(BuildContext context) {
+    if (_isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    var rows = _getFilteredCumulativeRows();
+
+    if (_dateColumns.isEmpty || rows.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40.0),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Center(
+          child: Text(
+            "No data",
+            style: TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Calculate daily total durations and quantities for cumulative channels
+    Map<String, int> dailyTotals = {};
+    Map<String, num> dailyTotalQuantities = {};
+    int grandTotalSeconds = 0;
+    num grandTotalQuantity = 0;
+    for (var d in _dateColumns) {
+      String dKey = DateFormat('yyyy-MM-dd').format(d);
+      int daySum = 0;
+      num dayQty = 0;
+      for (var r in rows) {
+        if (r.dayEntries.containsKey(dKey)) {
+          daySum += (r.dayEntries[dKey]!.durationSeconds as num).toInt();
+          dayQty += r.dayEntries[dKey]!.quantity;
+        }
+      }
+      dailyTotals[dKey] = daySum;
+      dailyTotalQuantities[dKey] = dayQty;
+      grandTotalSeconds += daySum;
+      grandTotalQuantity += dayQty;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double availableWidth = constraints.maxWidth;
+        final bool isMobile = availableWidth < 650;
+
+        if (isMobile) {
+          return _buildMobileCumulativeMatrixTable(
+            context,
+            rows,
+            dailyTotals,
+            dailyTotalQuantities,
+            grandTotalSeconds,
+            grandTotalQuantity,
+          );
+        }
+
+        // Base Column Widths
+        const double baseSeqWidth = 160;
+        const double baseDateColWidth = 145;
+        const double baseTotalWidth = 145;
+
+        final double naturalTableWidth = baseSeqWidth +
+            (_dateColumns.length * baseDateColWidth) +
+            baseTotalWidth;
+
+        final double scale =
+            (availableWidth > naturalTableWidth && naturalTableWidth > 0)
+                ? (availableWidth / naturalTableWidth)
+                : 1.0;
+
+        final double colSeqWidth = baseSeqWidth * scale;
+        final double colDateWidth = baseDateColWidth * scale;
+        final double colTotalWidth = baseTotalWidth * scale;
+        final double dateAreaWidth = colDateWidth * _dateColumns.length;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 2,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // 1. PINNED LEFT CHANNEL COLUMN
+              Container(
+                width: colSeqWidth,
+                height: constraints.maxHeight,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    right: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x1A000000),
+                      blurRadius: 4,
+                      offset: Offset(2, 0),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    // Top Header: Fertilizer Channel
+                    Container(
+                      width: colSeqWidth,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00695C),
+                        border: Border(
+                          bottom:
+                              BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                        ),
+                      ),
+                      child: const Text(
+                        "Fertilizer Channel",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+
+                    // Sub-Header
+                    _buildSubHeaderCell("Fertilizer\nChannel", colSeqWidth),
+
+                    // Middle Data Rows (Synchronized vertically)
+                    Expanded(
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context).copyWith(
+                          dragDevices: {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.trackpad,
+                            PointerDeviceKind.stylus,
+                          },
+                        ),
+                        child: SingleChildScrollView(
+                          controller: _pinnedLeftVerticalController,
+                          scrollDirection: Axis.vertical,
+                          physics: const ClampingScrollPhysics(),
+                          child: Column(
+                            children: [
+                              for (int rIdx = 0; rIdx < rows.length; rIdx++)
+                                _buildPinnedLeftCumulativeRow(
+                                  rows[rIdx],
+                                  rIdx,
+                                  colSeqWidth,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Footer: Total Label
+                    Container(
+                      width: colSeqWidth,
+                      height: 46,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF0FDF4),
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          bottom:
+                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                        ),
+                      ),
+                      child: const Text(
+                        "Total",
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF166534),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 15),
+                  ],
+                ),
+              ),
+
+              // 2. DATE COLUMNS AREA
+              Expanded(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: {
+                      PointerDeviceKind.touch,
+                      PointerDeviceKind.mouse,
+                      PointerDeviceKind.trackpad,
+                      PointerDeviceKind.stylus,
+                    },
+                  ),
+                  child: RawScrollbar(
+                    controller: _horizontalScrollController,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    thickness: 8.0,
+                    radius: const Radius.circular(4),
+                    thumbColor: const Color(0x9900695C),
+                    trackColor: const Color(0xFFE2E8F0),
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: SingleChildScrollView(
+                      controller: _horizontalScrollController,
+                      scrollDirection: Axis.horizontal,
+                      physics: const ClampingScrollPhysics(),
+                      child: SizedBox(
+                        width: dateAreaWidth,
+                        height: constraints.maxHeight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // TOP HEADER ROW (Gray Date Headers)
+                            Row(
+                              children: [
+                                for (int dIdx = 0;
+                                    dIdx < _dateColumns.length;
+                                    dIdx++)
+                                  Container(
+                                    width: colDateWidth,
+                                    height: 38,
+                                    alignment: Alignment.center,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFE2E8F0),
+                                      border: Border(
+                                        right: BorderSide(
+                                            color: Color(0xFFCBD5E1), width: 1),
+                                        bottom: BorderSide(
+                                            color: Color(0xFFCBD5E1), width: 1),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      DateFormat('dd/MM/yyyy (E)')
+                                          .format(_dateColumns[dIdx]),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+
+                            // SUB-HEADER ROW: Duration / Quantity per date
+                            Row(
+                              children: [
+                                for (int dIdx = 0;
+                                    dIdx < _dateColumns.length;
+                                    dIdx++)
+                                  _buildSubHeaderCell(
+                                      "Duration /\nQuantity", colDateWidth),
+                              ],
+                            ),
+
+                            // SCROLLABLE DATE DATA ROWS
+                            Expanded(
+                              child: ScrollConfiguration(
+                                behavior:
+                                    ScrollConfiguration.of(context).copyWith(
+                                  dragDevices: {
+                                    PointerDeviceKind.touch,
+                                    PointerDeviceKind.mouse,
+                                    PointerDeviceKind.trackpad,
+                                    PointerDeviceKind.stylus,
+                                  },
+                                ),
+                                child: RawScrollbar(
+                                  controller: _verticalScrollController,
+                                  thumbVisibility: true,
+                                  trackVisibility: true,
+                                  thickness: 6.0,
+                                  radius: const Radius.circular(3),
+                                  thumbColor: const Color(0xFF94A3B8),
+                                  child: SingleChildScrollView(
+                                    controller: _verticalScrollController,
+                                    scrollDirection: Axis.vertical,
+                                    physics: const ClampingScrollPhysics(),
+                                    child: Column(
+                                      children: [
+                                        for (int rIdx = 0;
+                                            rIdx < rows.length;
+                                            rIdx++)
+                                          Container(
+                                            height: 52,
+                                            decoration: BoxDecoration(
+                                              color: rIdx % 2 == 0
+                                                  ? Colors.white
+                                                  : const Color(0xFFF8FAFC),
+                                              border: const Border(
+                                                bottom: BorderSide(
+                                                    color: Color(0xFFE2E8F0),
+                                                    width: 1),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                for (int dIdx = 0;
+                                                    dIdx < _dateColumns.length;
+                                                    dIdx++)
+                                                  _buildDateCumulativeBlock(
+                                                    rows[rIdx],
+                                                    _dateColumns[dIdx],
+                                                    colDateWidth,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            // FOOTER / DAILY TOTAL ROW
+                            _buildDailyCumulativeFooterTotalRow(
+                              dailyTotals,
+                              dailyTotalQuantities,
+                              colDateWidth,
+                            ),
+                            const SizedBox(height: 15),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // 3. PINNED RIGHT TOTAL COLUMN
+              Container(
+                width: colTotalWidth,
+                height: constraints.maxHeight,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    left: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x1A000000),
+                      blurRadius: 4,
+                      offset: Offset(-2, 0),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    // Top Header: Total
+                    Container(
+                      width: double.infinity,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00695C),
+                        border: Border(
+                          bottom:
+                              BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                        ),
+                      ),
+                      child: const Text(
+                        "Total",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+
+                    // Sub-Header
+                    _buildSubHeaderCell("Duration /\nQuantity", colTotalWidth,
+                        isTotalCol: true),
+
+                    // Middle Data Rows (Synchronized vertically)
+                    Expanded(
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context).copyWith(
+                          dragDevices: {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.trackpad,
+                            PointerDeviceKind.stylus,
+                          },
+                        ),
+                        child: SingleChildScrollView(
+                          controller: _pinnedTotalVerticalController,
+                          scrollDirection: Axis.vertical,
+                          physics: const ClampingScrollPhysics(),
+                          child: Column(
+                            children: [
+                              for (int rIdx = 0; rIdx < rows.length; rIdx++)
+                                _buildPinnedCumulativeTotalRow(
+                                  rows[rIdx],
+                                  rIdx,
+                                  colTotalWidth,
+                                  isPinned: true,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Footer: Grand Total
+                    Container(
+                      width: colTotalWidth,
+                      height: 46,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFDCFCE7),
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          bottom:
+                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                        ),
+                      ),
+                      child: Text(
+                        "${_formatDuration(grandTotalSeconds)} /\n${grandTotalQuantity > 0 ? _formatQuantity(grandTotalQuantity) : '-'}",
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: MediaQuery.of(context).size.width < 1100
+                              ? 12.5
+                              : 13.0,
+                          fontWeight: FontWeight.bold,
+                          color: const Color(0xFF15803D),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 15),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMobileCumulativeMatrixTable(
+    BuildContext context,
+    List<CumulativeRowData> rows,
+    Map<String, int> dailyTotals,
+    Map<String, num> dailyTotalQuantities,
+    int grandTotalSeconds,
+    num grandTotalQuantity,
+  ) {
+    const double colSeqWidth = 140;
+    const double colDateWidth = 130;
+    const double colTotalWidth = 130;
+    final double totalTableWidth =
+        colSeqWidth + (_dateColumns.length * colDateWidth) + colTotalWidth;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+            PointerDeviceKind.stylus,
+          },
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          child: SizedBox(
+            width: totalTableWidth,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.vertical,
+              physics: const ClampingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. TOP HEADER ROW
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: colSeqWidth,
+                        height: 38,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00695C),
+                          border: Border(
+                            bottom:
+                                BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          ),
+                        ),
+                        child: const Text(
+                          "Fertilizer Channel",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                        Container(
+                          width: colDateWidth,
+                          height: 38,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE2E8F0),
+                            border: Border(
+                              right: BorderSide(
+                                  color: Color(0xFFCBD5E1), width: 1),
+                              bottom: BorderSide(
+                                  color: Color(0xFFCBD5E1), width: 1),
+                            ),
+                          ),
+                          child: Text(
+                            DateFormat('dd/MM/yyyy (E)')
+                                .format(_dateColumns[dIdx]),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                        ),
+                      Container(
+                        width: colTotalWidth,
+                        height: 38,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00695C),
+                          border: Border(
+                            bottom:
+                                BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          ),
+                        ),
+                        child: const Text(
+                          "Total",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // 2. SUB-HEADER ROW
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildSubHeaderCell("Fertilizer\nChannel", colSeqWidth),
+                      for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                        _buildSubHeaderCell(
+                            "Duration /\nQuantity", colDateWidth),
+                      _buildSubHeaderCell(
+                          "Total\nDuration /\nQuantity", colTotalWidth,
+                          isTotalCol: true),
+                    ],
+                  ),
+
+                  // 3. DATA ROWS
+                  for (int rIdx = 0; rIdx < rows.length; rIdx++)
+                    _buildMobileCumulativeDataRow(
+                      rows[rIdx],
+                      rIdx,
+                      colSeqWidth,
+                      colDateWidth,
+                      colTotalWidth,
+                    ),
+
+                  // 4. FOOTER TOTAL ROW
+                  _buildMobileCumulativeFooterTotalRow(
+                    dailyTotals,
+                    dailyTotalQuantities,
+                    grandTotalSeconds,
+                    grandTotalQuantity,
+                    colSeqWidth,
+                    colDateWidth,
+                    colTotalWidth,
+                  ),
+                  const SizedBox(height: 15),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileCumulativeDataRow(
+    CumulativeRowData row,
+    int rowIndex,
+    double colSeqWidth,
+    double colDateWidth,
+    double colTotalWidth,
+  ) {
+    Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: rowBg,
+        border: const Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildPinnedLeftCumulativeRow(row, rowIndex, colSeqWidth),
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+            _buildDateCumulativeBlock(
+              row,
+              _dateColumns[dIdx],
+              colDateWidth,
+            ),
+          _buildPinnedCumulativeTotalRow(
+            row,
+            rowIndex,
+            colTotalWidth,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileCumulativeFooterTotalRow(
+    Map<String, int> dailyTotals,
+    Map<String, num> dailyTotalQuantities,
+    int grandTotalSeconds,
+    num grandTotalQuantity,
+    double colSeqWidth,
+    double colDateWidth,
+    double colTotalWidth,
+  ) {
+    return Container(
+      height: 46,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF0FDF4),
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: colSeqWidth,
+            height: 46,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              border: Border(
+                right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+              ),
+            ),
+            child: const Text(
+              "Total",
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF166534),
+              ),
+            ),
+          ),
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+            Builder(builder: (context) {
+              String dKey = DateFormat('yyyy-MM-dd').format(_dateColumns[dIdx]);
+              int daySumSec = dailyTotals[dKey] ?? 0;
+              num daySumQty = dailyTotalQuantities[dKey] ?? 0;
+              String dayTotalFormatted = _formatDuration(daySumSec);
+              String qtyStr = daySumQty > 0 ? _formatQuantity(daySumQty) : '-';
+
+              return Container(
+                width: colDateWidth,
+                height: 46,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                  ),
+                ),
+                child: Text(
+                  "$dayTotalFormatted /\n$qtyStr",
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.0,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF166534),
+                  ),
+                ),
+              );
+            }),
+          Container(
+            width: colTotalWidth,
+            height: 46,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            decoration: const BoxDecoration(
+              color: Color(0xFFDCFCE7),
+            ),
+            child: Text(
+              "${_formatDuration(grandTotalSeconds)} /\n${grandTotalQuantity > 0 ? _formatQuantity(grandTotalQuantity) : '-'}",
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF15803D),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPinnedLeftCumulativeRow(
+    CumulativeRowData row,
+    int rowIndex,
+    double colWidth,
+  ) {
+    Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+    return Container(
+      width: colWidth,
+      height: 52,
       alignment: Alignment.center,
-      // child: Row(
-      //   mainAxisAlignment: MainAxisAlignment.center,
-      //   children: [
-      //     const Icon(Icons.table_chart, size: 16, color: Colors.white),
-      //     const SizedBox(width: 8),
-      //     Text(
-      //       "Zone Log (${DateFormat('dd MMM yyyy').format(_fromDate)} - ${DateFormat('dd MMM yyyy').format(_toDate)})",
-      //       style: const TextStyle(
-      //         color: Colors.white,
-      //         fontWeight: FontWeight.bold,
-      //         fontSize: 13,
-      //       ),
-      //     ),
-      //   ],
-      // ),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: rowBg,
+        border: const Border(
+          right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  row.channelCategory,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize:
+                        MediaQuery.of(context).size.width < 650 ? 11.0 : 12.0,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF1E293B),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F5E9),
+                    borderRadius: BorderRadius.circular(10),
+                    border:
+                        Border.all(color: const Color(0xFFC8E6C9), width: 1),
+                  ),
+                  child: Text(
+                    row.channelName,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize:
+                          MediaQuery.of(context).size.width < 650 ? 10.5 : 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: const Color(0xFF2E7D32),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _showIndividualChannelGraphDialog(context, row),
+              borderRadius: BorderRadius.circular(4),
+              child: Tooltip(
+                message: "Open ${row.channelName} Graph",
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  margin: const EdgeInsets.only(right: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2F1),
+                    borderRadius: BorderRadius.circular(4),
+                    border:
+                        Border.all(color: const Color(0xFFB2DFDB), width: 1),
+                  ),
+                  child: const Icon(
+                    Icons.bar_chart_rounded,
+                    size: 15,
+                    color: Color(0xFF00695C),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDateCumulativeBlock(
+    CumulativeRowData row,
+    DateTime date,
+    double colDateWidth,
+  ) {
+    String dKey = DateFormat('yyyy-MM-dd').format(date);
+    CumulativeDayData? dayData = row.dayEntries[dKey];
+
+    String cellText;
+    bool isBold = false;
+    if (dayData != null && dayData.hasRun) {
+      String dur = dayData.durationStr;
+      String qty = dayData.qtyStr;
+      cellText = "$dur /\n$qty";
+      isBold = dur != '00:00:00' || qty != '-';
+    } else {
+      cellText = "- /\n-";
+    }
+
+    return _buildDataTableCell(
+      cellText,
+      colDateWidth,
+      isBold: isBold,
+      maxLines: 2,
+    );
+  }
+
+  Widget _buildPinnedCumulativeTotalRow(
+    CumulativeRowData row,
+    int rowIndex,
+    double colTotalWidth, {
+    bool isPinned = false,
+  }) {
+    Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+    bool hasData = row.totalDurationSeconds > 0 || row.totalQuantity > 0;
+    String qtyStr =
+        row.totalQuantity > 0 ? _formatQuantity(row.totalQuantity) : '-';
+    String formattedText = hasData
+        ? "${_formatDuration(row.totalDurationSeconds)} /\n$qtyStr"
+        : "- /\n-";
+
+    return Container(
+      width: colTotalWidth,
+      height: 52,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: rowBg,
+        border: const Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _showIndividualChannelGraphDialog(context, row),
+          borderRadius: BorderRadius.circular(4),
+          child: Tooltip(
+            message: "Tap to view ${row.channelName} graph",
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+              child: Text(
+                formattedText,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: MediaQuery.of(context).size.width < 650
+                      ? 12.0
+                      : (MediaQuery.of(context).size.width < 1100
+                          ? 12.5
+                          : 13.0),
+                  fontWeight: hasData ? FontWeight.bold : FontWeight.w500,
+                  color: hasData
+                      ? const Color(0xFF15803D)
+                      : const Color(0xFF94A3B8),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDailyCumulativeFooterTotalRow(
+    Map<String, int> dailyTotals,
+    Map<String, num> dailyTotalQuantities,
+    double colDateWidth,
+  ) {
+    return Container(
+      height: 46,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF0FDF4),
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+            Builder(builder: (context) {
+              String dKey = DateFormat('yyyy-MM-dd').format(_dateColumns[dIdx]);
+              int daySumSec = dailyTotals[dKey] ?? 0;
+              num daySumQty = dailyTotalQuantities[dKey] ?? 0;
+              String dayTotalFormatted = _formatDuration(daySumSec);
+              String qtyStr = daySumQty > 0 ? _formatQuantity(daySumQty) : '-';
+
+              final double screenWidth = MediaQuery.of(context).size.width;
+              final double fontSize =
+                  screenWidth < 650 ? 12.0 : (screenWidth < 1100 ? 12.5 : 13.0);
+
+              return Container(
+                width: colDateWidth,
+                height: 46,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                  ),
+                ),
+                child: Text(
+                  "$dayTotalFormatted /\n$qtyStr",
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.bold,
+                    color: const Color(0xFF166534),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCumulativeLogGraphView(BuildContext context,
+      [List<CumulativeRowData>? overrideRows,
+      String title = "Fertilizer Channel Breakdown"]) {
+    if (_isLoading || _isPumpLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    var filteredRows = overrideRows ?? _getFilteredCumulativeRows();
+
+    if (_dateColumns.isEmpty || filteredRows.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40.0),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Center(
+          child: Text(
+            "No data available for graph",
+            style: TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Totals calculation
+    int grandTotalSeconds = 0;
+    num grandTotalQuantity = 0;
+    for (var r in filteredRows) {
+      grandTotalSeconds += r.totalDurationSeconds;
+      grandTotalQuantity += r.totalQuantity;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              // 1. Metric Summary Cards
+              _buildGraphSummaryCards(
+                grandTotalSeconds: grandTotalSeconds,
+                grandTotalQuantity: grandTotalQuantity.toInt(),
+                totalSequences: filteredRows.length,
+                totalDays: _dateColumns.length,
+              ),
+              const SizedBox(height: 12),
+
+              // 2. Chart Card with Mode / Type Selector
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 3,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Controls: Metric Selector & Type Selector
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        // Metric selector: Duration (mins) [Green] vs Quantity [Orange]
+                        Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildMetricTab(
+                                label: "Duration (mins)",
+                                icon: Icons.timer_outlined,
+                                activeColor: const Color(0xFF0D9488),
+                                isSelected: _selectedGraphMetric == 'Duration',
+                                onTap: () => setState(
+                                    () => _selectedGraphMetric = 'Duration'),
+                              ),
+                              _buildMetricTab(
+                                label: "Quantity",
+                                icon: Icons.water_drop_outlined,
+                                activeColor: const Color(0xFF16A34A),
+                                isSelected: _selectedGraphMetric == 'Quantity',
+                                onTap: () => setState(
+                                    () => _selectedGraphMetric = 'Quantity'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // SfCartesianChart with static Y-axis and horizontal scrolling for date range
+                    SizedBox(
+                      height: 320,
+                      child: _buildCumulativeSfChart(
+                        filteredRows,
+                        overrideScrollController: _cumGraphScrollController,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // 3. Fertilizer Channel Breakdown Cards
+              Text(
+                "$title (${filteredRows.length})",
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              for (var row in filteredRows)
+                _buildCumulativeChannelBreakdownCard(
+                    row, grandTotalSeconds, grandTotalQuantity),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCumulativeSfChart(
+    List<CumulativeRowData> rows, {
+    String? overrideMetric,
+    String? overrideChartType,
+    ScrollController? overrideScrollController,
+  }) {
+    List<_ZoneChartPoint> dataPoints = [];
+
+    for (var d in _dateColumns) {
+      String dKey = DateFormat('yyyy-MM-dd').format(d);
+      String label = "${d.day}/${DateFormat('MMM').format(d).toLowerCase()}";
+      int sumSec = 0;
+      num sumQty = 0;
+      for (var r in rows) {
+        if (r.dayEntries.containsKey(dKey)) {
+          sumSec += r.dayEntries[dKey]!.durationSeconds;
+          sumQty += r.dayEntries[dKey]!.quantity;
+        }
+      }
+      double durMinutes = sumSec / 60.0;
+      dataPoints.add(_ZoneChartPoint(
+        xLabel: label,
+        durationMinutes: durMinutes,
+        durationFormatted: _formatDuration(sumSec),
+        quantity: sumQty.toDouble(),
+      ));
+    }
+
+    final String metric = overrideMetric ?? _selectedGraphMetric;
+    final String chartType = overrideChartType ?? _graphChartType;
+    final bool isDuration = metric == 'Duration';
+    final ScrollController scrollController =
+        overrideScrollController ?? _cumGraphScrollController;
+
+    return _buildResponsiveStaticAxisChart(
+      dataPoints: dataPoints,
+      isDuration: isDuration,
+      chartType: chartType,
+      scrollController: scrollController,
+    );
+  }
+
+  Widget _buildCumulativeChannelBreakdownCard(
+      CumulativeRowData row, int grandTotalSeconds, num grandTotalQuantity) {
+    bool isExpanded = _expandedBreakdownKeys.contains(row.key);
+
+    Widget toggleBtn = InkWell(
+      onTap: () {
+        setState(() {
+          if (isExpanded) {
+            _expandedBreakdownKeys.remove(row.key);
+          } else {
+            _expandedBreakdownKeys.add(row.key);
+          }
+        });
+      },
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE0F2F1),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
+        ),
+        child: Icon(
+          isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+          size: 16,
+          color: const Color(0xFF0F766E),
+        ),
+      ),
+    );
+
+    Widget durationBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE0F2F1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.timer_outlined, size: 11, color: Color(0xFF0F766E)),
+          const SizedBox(width: 3),
+          Text(
+            _formatDuration(row.totalDurationSeconds),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0F766E),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    String qtyStr =
+        row.totalQuantity > 0 ? _formatQuantity(row.totalQuantity) : "-";
+
+    Widget quantityBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.water_drop_outlined,
+              size: 11, color: Color(0xFF166534)),
+          const SizedBox(width: 3),
+          Text(
+            qtyStr,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF166534),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 460;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isNarrow) ...[
+                // Mobile: Row 1 = Channel Name + Category + Toggle
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                            color: const Color(0xFFC8E6C9), width: 1),
+                      ),
+                      child: Text(
+                        row.channelName,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2E7D32),
+                        ),
+                      ),
+                    ),
+                    if (row.channelCategory.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "(${row.channelCategory})",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      const Spacer(),
+                    ],
+                    toggleBtn,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                // Mobile: Row 2 = Duration Badge & Quantity Badge
+                Row(
+                  children: [
+                    durationBadge,
+                    const SizedBox(width: 6),
+                    quantityBadge,
+                  ],
+                ),
+              ] else ...[
+                // Wide: Single Row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                  color: const Color(0xFFC8E6C9), width: 1),
+                            ),
+                            child: Text(
+                              row.channelName,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2E7D32),
+                              ),
+                            ),
+                          ),
+                          if (row.channelCategory.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                "(${row.channelCategory})",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        durationBadge,
+                        const SizedBox(width: 6),
+                        quantityBadge,
+                        const SizedBox(width: 6),
+                        toggleBtn,
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+
+              // Expanded Date-wise Duration, Quantity & Total breakdown
+              if (isExpanded) ...[
+                const SizedBox(height: 10),
+                _buildDateWiseChannelTable(row),
+              ],
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -1184,19 +4653,25 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       );
     }
 
-    // Calculate daily total durations
+    // Calculate daily total durations and quantities
     Map<String, int> dailyTotals = {};
+    Map<String, num> dailyTotalQuantities = {};
     int grandTotalSeconds = 0;
+    num grandTotalQuantity = 0;
     for (var d in _dateColumns) {
       String dKey = DateFormat('yyyy-MM-dd').format(d);
       int daySum = 0;
+      num dayQty = 0;
       for (var r in filteredRows) {
         if (r.dayEntries.containsKey(dKey)) {
-          daySum += r.dayEntries[dKey]!.durationQtySeconds;
+          daySum += r.dayEntries[dKey]!.durationCompletedSeconds;
+          dayQty += r.dayEntries[dKey]!.quantityCompleted;
         }
       }
       dailyTotals[dKey] = daySum;
+      dailyTotalQuantities[dKey] = dayQty;
       grandTotalSeconds += daySum;
+      grandTotalQuantity += dayQty;
     }
 
     return LayoutBuilder(
@@ -1209,20 +4684,21 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
             context,
             filteredRows,
             dailyTotals,
+            dailyTotalQuantities,
             grandTotalSeconds,
+            grandTotalQuantity,
           );
         }
 
-        // Base Column Widths (Program/Sequence, Duration/Quantity, Quantity Completed, Total)
-        const double baseSeqWidth = 160;
-        const double baseDurationQtyWidth = 130;
-        const double baseQtyCompletedWidth = 120;
-        const double baseTotalWidth = 110;
-        const double baseDateBlockWidth =
-            baseDurationQtyWidth + baseQtyCompletedWidth; // 250
+        // Base Column Widths (Program/Sequence, Date sub-columns: Duration/Quantity & StartTime/EndTime, Total column)
+        const double baseSeqWidth = 170;
+        const double baseDurQtyColWidth = 115;
+        const double baseTimeColWidth = 145;
+        const double baseDateColWidth = baseDurQtyColWidth + baseTimeColWidth;
+        const double baseTotalWidth = 145;
 
         final double naturalTableWidth = baseSeqWidth +
-            (_dateColumns.length * baseDateBlockWidth) +
+            (_dateColumns.length * baseDateColWidth) +
             baseTotalWidth;
 
         final double scale =
@@ -1231,12 +4707,11 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                 : 1.0;
 
         final double colSeqWidth = baseSeqWidth * scale;
-        final double colDurationQtyWidth = baseDurationQtyWidth * scale;
-        final double colQtyCompletedWidth = baseQtyCompletedWidth * scale;
+        final double colDurQtyWidth = baseDurQtyColWidth * scale;
+        final double colTimeWidth = baseTimeColWidth * scale;
+        final double colDateWidth = colDurQtyWidth + colTimeWidth;
         final double colTotalWidth = baseTotalWidth * scale;
-        final double dateBlockWidth =
-            colDurationQtyWidth + colQtyCompletedWidth;
-        final double dateAreaWidth = dateBlockWidth * _dateColumns.length;
+        final double dateAreaWidth = colDateWidth * _dateColumns.length;
 
         return Container(
           decoration: BoxDecoration(
@@ -1252,7 +4727,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
           ),
           child: Row(
             children: [
-              // 1. PINNED LEFT PROGRAM / SEQUENCE COLUMN (Fixed horizontally, Synchronized vertically)
+              // 1. PINNED LEFT PROGRAM / SEQUENCE COLUMN
               Container(
                 width: colSeqWidth,
                 height: constraints.maxHeight,
@@ -1271,7 +4746,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                 ),
                 child: Column(
                   children: [
-                    // Top Header: Program / Sequence
+                    // Top Header: Program / Valve / Sequence
                     Container(
                       width: colSeqWidth,
                       height: 38,
@@ -1280,11 +4755,11 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                         color: Color(0xFF00695C),
                         border: Border(
                           bottom:
-                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                              BorderSide(color: Color(0xFFCBD5E1), width: 1),
                         ),
                       ),
                       child: const Text(
-                        "Program / Sequence",
+                        "Program / Valve / Sequence",
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
@@ -1293,10 +4768,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                       ),
                     ),
 
-                    // Sub-Header: Program / Sequence
-                    _buildSubHeaderCell("Program /\nSequence", colSeqWidth),
+                    // Sub-Header: Program / Valve / Sequence
+                    _buildSubHeaderCell(
+                        "Program /\nValve /\nSequence", colSeqWidth,
+                        height: 48),
 
-                    // Middle Data Rows (Synchronized vertically with other columns)
+                    // Middle Data Rows (Synchronized vertically)
                     Expanded(
                       child: ScrollConfiguration(
                         behavior: ScrollConfiguration.of(context).copyWith(
@@ -1335,7 +4812,9 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                       decoration: const BoxDecoration(
                         color: Color(0xFFF0FDF4),
                         border: Border(
-                          top: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          bottom:
+                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
                         ),
                       ),
                       child: const Text(
@@ -1347,11 +4826,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 15),
                   ],
                 ),
               ),
 
-              // 2. DATE COLUMNS AREA (Horizontally scrollable, Vertically scrollable rows)
+              // 2. DATE COLUMNS AREA (Combined Duration / Quantity per date)
               Expanded(
                 child: ScrollConfiguration(
                   behavior: ScrollConfiguration.of(context).copyWith(
@@ -1381,23 +4861,23 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // TOP HEADER ROW (Yellow/Gold Date Headers)
+                            // TOP HEADER ROW (Gray Date Headers)
                             Row(
                               children: [
                                 for (int dIdx = 0;
                                     dIdx < _dateColumns.length;
                                     dIdx++)
                                   Container(
-                                    width: dateBlockWidth,
+                                    width: colDateWidth,
                                     height: 38,
                                     alignment: Alignment.center,
                                     decoration: const BoxDecoration(
-                                      color: Color(0xFFF5B800),
+                                      color: Color(0xFFE2E8F0),
                                       border: Border(
                                         right: BorderSide(
-                                            color: Color(0xFFE2E8F0), width: 1),
+                                            color: Color(0xFFCBD5E1), width: 1),
                                         bottom: BorderSide(
-                                            color: Color(0xFFE2E8F0), width: 1),
+                                            color: Color(0xFFCBD5E1), width: 1),
                                       ),
                                     ),
                                     child: Text(
@@ -1413,16 +4893,18 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                               ],
                             ),
 
-                            // SUB-HEADER ROW (Sub-columns per date: Duration/Qty & Qty Completed)
+                            // SUB-HEADER ROW: "Duration / Quantity" & "Start Time / End Time" per date
                             Row(
                               children: [
                                 for (int dIdx = 0;
                                     dIdx < _dateColumns.length;
                                     dIdx++) ...[
                                   _buildSubHeaderCell(
-                                      "Duration", colDurationQtyWidth),
+                                      "Duration /\nQuantity", colDurQtyWidth,
+                                      height: 48),
                                   _buildSubHeaderCell(
-                                      "Quantity", colQtyCompletedWidth),
+                                      "Start Time /\nEnd Time", colTimeWidth,
+                                      height: 48),
                                 ],
                               ],
                             ),
@@ -1458,8 +4940,8 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                                           _buildDateOnlySequenceDataRow(
                                             filteredRows[rIdx],
                                             rIdx,
-                                            colDurationQtyWidth,
-                                            colQtyCompletedWidth,
+                                            colDurQtyWidth,
+                                            colTimeWidth,
                                           ),
                                       ],
                                     ),
@@ -1471,8 +4953,11 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                             // FOOTER / DAILY TOTAL ROW
                             _buildDailyFooterTotalRow(
                               dailyTotals,
-                              dateBlockWidth,
+                              dailyTotalQuantities,
+                              colDurQtyWidth,
+                              colTimeWidth,
                             ),
+                            const SizedBox(height: 15),
                           ],
                         ),
                       ),
@@ -1481,7 +4966,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                 ),
               ),
 
-              // 3. PINNED RIGHT TOTAL COLUMN (Fixed horizontally, Synchronized vertically)
+              // 3. PINNED RIGHT TOTAL COLUMN: Single "Total Duration / Quantity"
               Container(
                 width: colTotalWidth,
                 height: constraints.maxHeight,
@@ -1502,14 +4987,14 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                   children: [
                     // Top Header: Total
                     Container(
-                      width: colTotalWidth,
+                      width: double.infinity,
                       height: 38,
                       alignment: Alignment.center,
                       decoration: const BoxDecoration(
-                        color: Color(0xFFF97316),
+                        color: Color(0xFF00695C),
                         border: Border(
                           bottom:
-                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                              BorderSide(color: Color(0xFFCBD5E1), width: 1),
                         ),
                       ),
                       child: const Text(
@@ -1522,11 +5007,11 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                       ),
                     ),
 
-                    // Sub-Header: Total Duration
-                    _buildSubHeaderCell("Total\nDuration", colTotalWidth,
-                        isTotalCol: true),
+                    // Sub-Header: Total Duration / Quantity
+                    _buildSubHeaderCell("Duration /\nQuantity", colTotalWidth,
+                        isTotalCol: true, height: 48),
 
-                    // Middle Data Rows (Synchronized vertically with middle table)
+                    // Middle Data Rows (Synchronized vertically)
                     Expanded(
                       child: ScrollConfiguration(
                         behavior: ScrollConfiguration.of(context).copyWith(
@@ -1550,6 +5035,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                                   filteredRows[rIdx],
                                   rIdx,
                                   colTotalWidth,
+                                  isPinned: true,
                                 ),
                             ],
                           ),
@@ -1557,27 +5043,35 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                       ),
                     ),
 
-                    // Footer: Grand Total
+                    // Footer: Grand Total (Duration / Quantity)
                     Container(
-                      width: colTotalWidth,
+                      width: double.infinity,
                       height: 46,
                       alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
                       decoration: const BoxDecoration(
                         color: Color(0xFFDCFCE7),
                         border: Border(
-                          top: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          bottom:
+                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
                         ),
                       ),
                       child: Text(
-                        _formatDuration(grandTotalSeconds),
+                        "${_formatDuration(grandTotalSeconds)} /\n${grandTotalQuantity > 0 ? _formatQuantity(grandTotalQuantity) : '-'}",
                         textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 13,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: MediaQuery.of(context).size.width < 1100
+                              ? 12.5
+                              : 13.0,
                           fontWeight: FontWeight.bold,
-                          color: Color(0xFF15803D),
+                          color: const Color(0xFF15803D),
                         ),
                       ),
                     ),
+                    const SizedBox(height: 15),
                   ],
                 ),
               ),
@@ -1592,15 +5086,17 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     BuildContext context,
     List<SequenceRowData> filteredRows,
     Map<String, int> dailyTotals,
+    Map<String, num> dailyTotalQuantities,
     int grandTotalSeconds,
+    num grandTotalQuantity,
   ) {
-    const double colSeqWidth = 145;
-    const double colDurationQtyWidth = 115;
-    const double colQtyCompletedWidth = 100;
-    const double colTotalWidth = 105;
-    const double dateBlockWidth = colDurationQtyWidth + colQtyCompletedWidth;
+    const double colSeqWidth = 155;
+    const double colDurQtyWidth = 115;
+    const double colTimeWidth = 145;
+    const double colDateWidth = colDurQtyWidth + colTimeWidth; // 260
+    const double colTotalWidth = 140;
     final double totalTableWidth =
-        colSeqWidth + (dateBlockWidth * _dateColumns.length) + colTotalWidth;
+        colSeqWidth + (colDateWidth * _dateColumns.length) + colTotalWidth;
 
     return Container(
       decoration: BoxDecoration(
@@ -1652,7 +5148,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                           ),
                         ),
                         child: const Text(
-                          "Program / Sequence",
+                          "Program / Valve / Sequence",
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
@@ -1662,16 +5158,16 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                       ),
                       for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
                         Container(
-                          width: dateBlockWidth,
+                          width: colDateWidth,
                           height: 38,
                           alignment: Alignment.center,
                           decoration: const BoxDecoration(
-                            color: Color(0xFFF5B800),
+                            color: Color(0xFFE2E8F0),
                             border: Border(
                               right: BorderSide(
-                                  color: Color(0xFFE2E8F0), width: 1),
+                                  color: Color(0xFFCBD5E1), width: 1),
                               bottom: BorderSide(
-                                  color: Color(0xFFE2E8F0), width: 1),
+                                  color: Color(0xFFCBD5E1), width: 1),
                             ),
                           ),
                           child: Text(
@@ -1689,7 +5185,7 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                         height: 38,
                         alignment: Alignment.center,
                         decoration: const BoxDecoration(
-                          color: Color(0xFFF97316),
+                          color: Color(0xFF00695C),
                           border: Border(
                             bottom:
                                 BorderSide(color: Color(0xFFE2E8F0), width: 1),
@@ -1711,15 +5207,22 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _buildSubHeaderCell("Program /\nSequence", colSeqWidth),
+                      _buildSubHeaderCell(
+                          "Program /\nValve /\nSequence", colSeqWidth,
+                          height: 48),
                       for (int dIdx = 0;
                           dIdx < _dateColumns.length;
                           dIdx++) ...[
-                        _buildSubHeaderCell("Duration", colDurationQtyWidth),
-                        _buildSubHeaderCell("Quantity", colQtyCompletedWidth),
+                        _buildSubHeaderCell(
+                            "Duration /\nQuantity", colDurQtyWidth,
+                            height: 48),
+                        _buildSubHeaderCell(
+                            "Start Time /\nEnd Time", colTimeWidth,
+                            height: 48),
                       ],
-                      _buildSubHeaderCell("Total\nDuration", colTotalWidth,
-                          isTotalCol: true),
+                      _buildSubHeaderCell(
+                          "Total\nDuration /\nQuantity", colTotalWidth,
+                          isTotalCol: true, height: 48),
                     ],
                   ),
 
@@ -1729,19 +5232,23 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
                       filteredRows[rIdx],
                       rIdx,
                       colSeqWidth,
-                      colDurationQtyWidth,
-                      colQtyCompletedWidth,
+                      colDurQtyWidth,
+                      colTimeWidth,
                       colTotalWidth,
                     ),
 
                   // 4. FOOTER TOTAL ROW
                   _buildMobileFooterTotalRow(
                     dailyTotals,
+                    dailyTotalQuantities,
                     grandTotalSeconds,
+                    grandTotalQuantity,
                     colSeqWidth,
-                    dateBlockWidth,
+                    colDurQtyWidth,
+                    colTimeWidth,
                     colTotalWidth,
                   ),
+                  const SizedBox(height: 15),
                 ],
               ),
             ),
@@ -1755,8 +5262,8 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     SequenceRowData row,
     int rowIndex,
     double colSeqWidth,
-    double colDurationQtyWidth,
-    double colQtyCompletedWidth,
+    double colDurQtyWidth,
+    double colTimeWidth,
     double colTotalWidth,
   ) {
     Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
@@ -1772,14 +5279,23 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
         mainAxisSize: MainAxisSize.min,
         children: [
           _buildPinnedLeftSequenceDataRow(row, rowIndex, colSeqWidth),
-          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++) ...[
             _buildDateSequenceBlock(
               row,
               _dateColumns[dIdx],
-              colDurationQtyWidth,
-              colQtyCompletedWidth,
+              colDurQtyWidth,
             ),
-          _buildPinnedTotalDataRow(row, rowIndex, colTotalWidth),
+            _buildDateTimeSequenceBlock(
+              row,
+              _dateColumns[dIdx],
+              colTimeWidth,
+            ),
+          ],
+          _buildPinnedTotalDataRow(
+            row,
+            rowIndex,
+            colTotalWidth,
+          ),
         ],
       ),
     );
@@ -1787,9 +5303,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
 
   Widget _buildMobileFooterTotalRow(
     Map<String, int> dailyTotals,
+    Map<String, num> dailyTotalQuantities,
     int grandTotalSeconds,
+    num grandTotalQuantity,
     double colSeqWidth,
-    double dateBlockWidth,
+    double colDurQtyWidth,
+    double colTimeWidth,
     double colTotalWidth,
   ) {
     return Container(
@@ -1797,7 +5316,8 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
       decoration: const BoxDecoration(
         color: Color(0xFFF0FDF4),
         border: Border(
-          top: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
         ),
       ),
       child: Row(
@@ -1821,44 +5341,73 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
               ),
             ),
           ),
-          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++) ...[
             Builder(builder: (context) {
               String dKey = DateFormat('yyyy-MM-dd').format(_dateColumns[dIdx]);
               int daySumSec = dailyTotals[dKey] ?? 0;
+              num daySumQty = dailyTotalQuantities[dKey] ?? 0;
               String dayTotalFormatted = _formatDuration(daySumSec);
+              String qtyStr = daySumQty > 0 ? _formatQuantity(daySumQty) : '-';
 
               return Container(
-                width: dateBlockWidth,
+                width: colDurQtyWidth,
                 height: 46,
                 alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: const BoxDecoration(
                   border: Border(
-                    right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
                   ),
                 ),
                 child: Text(
-                  dayTotalFormatted,
+                  "$dayTotalFormatted /\n$qtyStr",
                   textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.0,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF166534),
                   ),
                 ),
               );
             }),
+            Container(
+              width: colTimeWidth,
+              height: 46,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: const BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                ),
+              ),
+              child: const Text(
+                "-",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF166534),
+                ),
+              ),
+            ),
+          ],
           Container(
             width: colTotalWidth,
             height: 46,
             alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             decoration: const BoxDecoration(
               color: Color(0xFFDCFCE7),
             ),
             child: Text(
-              _formatDuration(grandTotalSeconds),
+              "${_formatDuration(grandTotalSeconds)} /\n${grandTotalQuantity > 0 ? _formatQuantity(grandTotalQuantity) : '-'}",
               textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: FontWeight.bold,
                 color: Color(0xFF15803D),
               ),
@@ -1870,15 +5419,15 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
   }
 
   Widget _buildSubHeaderCell(String text, double width,
-      {bool isTotalCol = false}) {
+      {bool isTotalCol = false, double? height}) {
     return Container(
-      width: width,
-      height: 40,
+      width: width.isFinite ? width : null,
+      height: height ?? 40,
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      decoration: BoxDecoration(
-        color: isTotalCol ? const Color(0xFFFFF7ED) : const Color(0xFFE0F2F1),
-        border: const Border(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: const BoxDecoration(
+        color: Color(0xFFE0F2F1),
+        border: Border(
           right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
           bottom: BorderSide(color: Color(0xFFCBD5E1), width: 1),
         ),
@@ -1887,11 +5436,11 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
         text,
         textAlign: TextAlign.center,
         softWrap: true,
-        maxLines: 2,
-        style: const TextStyle(
-          fontSize: 10,
+        maxLines: 3,
+        style: TextStyle(
+          fontSize: MediaQuery.of(context).size.width < 650 ? 10.0 : 10.5,
           fontWeight: FontWeight.bold,
-          color: Color(0xFF0F766E),
+          color: const Color(0xFF0F766E),
         ),
       ),
     );
@@ -1906,9 +5455,9 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
 
     return Container(
       width: colSeqWidth,
-      height: 52,
+      height: 64,
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       decoration: BoxDecoration(
         color: rowBg,
         border: const Border(
@@ -1916,39 +5465,98 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
           bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
         ),
       ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Row(
         children: [
-          if (row.progName.isNotEmpty && row.progName != row.seqName) ...[
-            Text(
-              row.progName,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-                color: Color(0xFF1E293B),
+          Expanded(
+            child: Tooltip(
+              message:
+                  "${row.progName.isNotEmpty && row.progName != row.seqName ? '${row.progName} - ' : ''}${row.valveName.isNotEmpty ? '${row.valveName} - ' : ''}${row.seqName}",
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (row.progName.isNotEmpty &&
+                      row.progName != row.seqName) ...[
+                    Text(
+                      row.progName,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: MediaQuery.of(context).size.width < 650
+                            ? 10.0
+                            : 11.0,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF1E293B),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                  ],
+                  if (row.valveName.isNotEmpty) ...[
+                    Text(
+                      row.valveName,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: MediaQuery.of(context).size.width < 650
+                            ? 9.5
+                            : 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: const Color(0xFF0284C7),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                  ],
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE8F5E9),
+                      borderRadius: BorderRadius.circular(8),
+                      border:
+                          Border.all(color: const Color(0xFFC8E6C9), width: 1),
+                    ),
+                    child: Text(
+                      row.seqName,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: MediaQuery.of(context).size.width < 650
+                            ? 9.5
+                            : 10.5,
+                        fontWeight: FontWeight.bold,
+                        color: const Color(0xFF2E7D32),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 2),
-          ],
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F5E9),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
-            ),
-            child: Text(
-              row.seqName,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF2E7D32),
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _showIndividualSequenceGraphDialog(context, row),
+              borderRadius: BorderRadius.circular(4),
+              child: Tooltip(
+                message: "Open ${row.seqName} Graph",
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  margin: const EdgeInsets.only(right: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2F1),
+                    borderRadius: BorderRadius.circular(4),
+                    border:
+                        Border.all(color: const Color(0xFFB2DFDB), width: 1),
+                  ),
+                  child: const Icon(
+                    Icons.bar_chart_rounded,
+                    size: 15,
+                    color: Color(0xFF00695C),
+                  ),
+                ),
               ),
             ),
           ),
@@ -1960,12 +5568,13 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
   Widget _buildDateOnlySequenceDataRow(
     SequenceRowData row,
     int rowIndex,
-    double colDurationQtyWidth,
-    double colQtyCompletedWidth,
+    double colDurQtyWidth,
+    double colTimeWidth,
   ) {
     Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
 
     return Container(
+      height: 64,
       decoration: BoxDecoration(
         color: rowBg,
         border: const Border(
@@ -1978,8 +5587,12 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
             _buildDateSequenceBlock(
               row,
               _dateColumns[dIdx],
-              colDurationQtyWidth,
-              colQtyCompletedWidth,
+              colDurQtyWidth,
+            ),
+            _buildDateTimeSequenceBlock(
+              row,
+              _dateColumns[dIdx],
+              colTimeWidth,
             ),
           ],
         ],
@@ -1990,36 +5603,105 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
   Widget _buildPinnedTotalDataRow(
     SequenceRowData row,
     int rowIndex,
-    double colTotalWidth,
-  ) {
+    double colTotalWidth, {
+    bool isPinned = false,
+  }) {
     Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
 
     int rowTotalSeconds = 0;
+    num rowTotalQuantity = 0;
     for (var d in _dateColumns) {
       String dKey = DateFormat('yyyy-MM-dd').format(d);
       if (row.dayEntries.containsKey(dKey)) {
-        rowTotalSeconds += row.dayEntries[dKey]!.durationQtySeconds;
+        rowTotalSeconds += row.dayEntries[dKey]!.durationCompletedSeconds;
+        rowTotalQuantity += row.dayEntries[dKey]!.quantityCompleted;
       }
+    }
+
+    String qtyTotalStr =
+        rowTotalQuantity > 0 ? _formatQuantity(rowTotalQuantity) : '-';
+
+    String formattedText;
+    bool hasRunAnyDay = rowTotalSeconds > 0 || rowTotalQuantity > 0;
+    if (!hasRunAnyDay) {
+      formattedText = "- /\n-";
+    } else if (rowTotalSeconds > 0 && rowTotalQuantity == 0) {
+      formattedText = "${_formatDuration(rowTotalSeconds)} /\n-";
+    } else if (rowTotalSeconds == 0 && rowTotalQuantity > 0) {
+      formattedText = "- /\n$qtyTotalStr";
+    } else {
+      formattedText = "${_formatDuration(rowTotalSeconds)} /\n$qtyTotalStr";
+    }
+
+    if (isPinned) {
+      return Container(
+        width: colTotalWidth,
+        height: 64,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        decoration: BoxDecoration(
+          color: rowBg,
+          border: const Border(
+            bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _showIndividualSequenceGraphDialog(context, row),
+            borderRadius: BorderRadius.circular(4),
+            child: Tooltip(
+              message: "Tap to view ${row.seqName} graph",
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Text(
+                  formattedText,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: MediaQuery.of(context).size.width < 650
+                        ? 12.0
+                        : (MediaQuery.of(context).size.width < 1100
+                            ? 12.5
+                            : 13.0),
+                    fontWeight:
+                        hasRunAnyDay ? FontWeight.bold : FontWeight.w500,
+                    color: hasRunAnyDay
+                        ? const Color(0xFF15803D)
+                        : const Color(0xFF94A3B8),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     return Container(
       width: colTotalWidth,
-      height: 52,
+      height: 64,
       alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: rowBg,
-        border: const Border(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: const BoxDecoration(
+        border: Border(
           left: BorderSide(color: Color(0xFFCBD5E1), width: 1),
-          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
         ),
       ),
       child: Text(
-        _formatDuration(rowTotalSeconds),
+        formattedText,
         textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-          color: Color(0xFF15803D),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: MediaQuery.of(context).size.width < 650
+              ? 12.0
+              : (MediaQuery.of(context).size.width < 1100 ? 12.5 : 13.0),
+          fontWeight: hasRunAnyDay ? FontWeight.bold : FontWeight.w500,
+          color:
+              hasRunAnyDay ? const Color(0xFF15803D) : const Color(0xFF94A3B8),
         ),
       ),
     );
@@ -2028,32 +5710,161 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
   Widget _buildDateSequenceBlock(
     SequenceRowData row,
     DateTime date,
-    double colDurationQtyWidth,
-    double colQtyCompletedWidth,
+    double colDateWidth,
   ) {
     String dKey = DateFormat('yyyy-MM-dd').format(date);
     SequenceDayData? dayData = row.dayEntries[dKey];
 
-    String durationQty = (dayData != null && dayData.hasRun)
-        ? dayData.durationQtyStr
-        : '00:00:00';
-    String qtyCompleted =
-        (dayData != null && dayData.hasRun) ? dayData.qtyCompletedStr : '0';
+    String cellText;
+    bool isBold = false;
+    if (dayData != null && dayData.hasRun) {
+      String dur = dayData.durationQtyStr;
+      String qty = dayData.quantityCompleted > 0
+          ? _formatQuantity(dayData.quantityCompleted)
+          : '-';
+      cellText = "$dur /\n$qty";
+      isBold = dur != '00:00:00' || qty != '-';
+    } else {
+      cellText = "- /\n-";
+    }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildDataTableCell(
-          durationQty,
-          colDurationQtyWidth,
-          isBold: durationQty != '-' && durationQty != '00:00:00',
+    return _buildDataTableCell(
+      cellText,
+      colDateWidth,
+      isBold: isBold,
+      maxLines: 2,
+      height: 64,
+    );
+  }
+
+  List<String> _extractStartEndPairs(SequenceDayData? dayData) {
+    if (dayData == null) return [];
+    List<String> pairs = [];
+
+    void processStartEnd(String sRaw, String eRaw) {
+      if ((sRaw.isEmpty || sRaw == '-') && (eRaw.isEmpty || eRaw == '-')) {
+        return;
+      }
+      List<String> starts = sRaw
+          .replaceAll(', ', '_')
+          .replaceAll(',', '_')
+          .split('_')
+          .map((s) => s.trim())
+          .toList();
+      List<String> ends = eRaw
+          .replaceAll(', ', '_')
+          .replaceAll(',', '_')
+          .split('_')
+          .map((e) => e.trim())
+          .toList();
+
+      int count = math.max(starts.length, ends.length);
+      for (int k = 0; k < count; k++) {
+        String s =
+            (k < starts.length && starts[k].isNotEmpty) ? starts[k] : '-';
+        String e = (k < ends.length && ends[k].isNotEmpty) ? ends[k] : '-';
+        if (s == '-' && e == '-') continue;
+        String pair = "$s - $e";
+        if (!pairs.contains(pair)) {
+          pairs.add(pair);
+        }
+      }
+    }
+
+    if (dayData.runs.isNotEmpty) {
+      for (var run in dayData.runs) {
+        processStartEnd(run.actualStartTime, run.actualEndTime);
+      }
+    }
+
+    if (pairs.isEmpty) {
+      processStartEnd(dayData.actualStartTime, dayData.actualEndTime);
+    }
+
+    return pairs;
+  }
+
+  Widget _buildDateTimeSequenceBlock(
+    SequenceRowData row,
+    DateTime date,
+    double colTimeWidth,
+  ) {
+    String dKey = DateFormat('yyyy-MM-dd').format(date);
+    SequenceDayData? dayData = row.dayEntries[dKey];
+    List<String> pairs = _extractStartEndPairs(dayData);
+
+    if (pairs.isEmpty) {
+      return Container(
+        width: colTimeWidth,
+        height: 64,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: const BoxDecoration(
+          border: Border(right: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
         ),
-        _buildDataTableCell(
-          qtyCompleted,
-          colQtyCompletedWidth,
-          isBold: qtyCompleted != '0' && qtyCompleted != '-',
+        child: const Text(
+          "-",
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: Color(0xFF94A3B8),
+          ),
         ),
-      ],
+      );
+    }
+
+    return Container(
+      width: colTimeWidth,
+      height: 64,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: const BoxDecoration(
+        border: Border(right: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
+      ),
+      child: pairs.length <= 2
+          ? Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                for (int i = 0; i < pairs.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 2),
+                  Text(
+                    pairs[i],
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0F766E),
+                    ),
+                  ),
+                ],
+              ],
+            )
+          : SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  for (String p in pairs)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 1.0),
+                      child: Text(
+                        p,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 10.0,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
     );
   }
 
@@ -2061,13 +5872,18 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
     String text,
     double width, {
     bool isBold = false,
-    int maxLines = 1,
+    int maxLines = 2,
+    double? height,
   }) {
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double fontSize =
+        screenWidth < 650 ? 12.0 : (screenWidth < 1100 ? 12.5 : 13.0);
+
     return Container(
       width: width,
-      height: 52,
+      height: height ?? 52,
       alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
       decoration: const BoxDecoration(
         border: Border(right: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
       ),
@@ -2078,9 +5894,13 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
         maxLines: maxLines,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: fontSize,
           fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
-          color: (text == '-' || text == '00:00:00')
+          color: (text == '-' ||
+                  text == '- /\n-' ||
+                  text == '- / -' ||
+                  text == '00:00:00 /\n-' ||
+                  text == '00:00:00 / -')
               ? const Color(0xFF94A3B8)
               : const Color(0xFF1E293B),
         ),
@@ -2090,14 +5910,17 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
 
   Widget _buildDailyFooterTotalRow(
     Map<String, int> dailyTotals,
-    double dateBlockWidth,
+    Map<String, num> dailyTotalQuantities,
+    double colDurQtyWidth,
+    double colTimeWidth,
   ) {
     return Container(
       height: 46,
       decoration: const BoxDecoration(
         color: Color(0xFFF0FDF4),
         border: Border(
-          top: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
         ),
       ),
       child: Row(
@@ -2106,31 +5929,4987 @@ class _ZoneLogState extends State<ZoneLog> with AutomaticKeepAliveClientMixin {
             Builder(builder: (context) {
               String dKey = DateFormat('yyyy-MM-dd').format(_dateColumns[dIdx]);
               int daySumSec = dailyTotals[dKey] ?? 0;
+              num daySumQty = dailyTotalQuantities[dKey] ?? 0;
               String dayTotalFormatted = _formatDuration(daySumSec);
+              String qtyStr = daySumQty > 0 ? _formatQuantity(daySumQty) : '-';
+
+              final double screenWidth = MediaQuery.of(context).size.width;
+              final double fontSize =
+                  screenWidth < 650 ? 12.0 : (screenWidth < 1100 ? 12.5 : 13.0);
 
               return Container(
-                width: dateBlockWidth,
+                width: colDurQtyWidth,
                 height: 46,
                 alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: const BoxDecoration(
                   border: Border(
-                    right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
                   ),
                 ),
                 child: Text(
-                  dayTotalFormatted,
+                  "$dayTotalFormatted /\n$qtyStr",
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 12,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: fontSize,
                     fontWeight: FontWeight.bold,
-                    color: Color(0xFF166534),
+                    color: const Color(0xFF166534),
                   ),
                 ),
               );
             }),
+            Container(
+              width: colTimeWidth,
+              height: 46,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: const BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                ),
+              ),
+              child: const Text(
+                "-",
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.0,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF166534),
+                ),
+              ),
+            ),
           ],
         ],
       ),
     );
   }
+
+  // ==========================================
+  // GRAPH VIEW IMPLEMENTATION
+  // ==========================================
+  Widget _buildZoneLogGraphView(BuildContext context) {
+    if (_isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    var filteredRows = _getFilteredSequenceRows();
+
+    if (_dateColumns.isEmpty || filteredRows.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40.0),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Center(
+          child: Text(
+            "No data available for graph",
+            style: TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Totals calculation
+    int grandTotalSeconds = 0;
+    num grandTotalQuantity = 0;
+    for (var r in filteredRows) {
+      grandTotalSeconds += r.totalDurationSeconds;
+      grandTotalQuantity += r.totalQuantity;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              // 1. Metric Summary Cards
+              _buildGraphSummaryCards(
+                grandTotalSeconds: grandTotalSeconds,
+                grandTotalQuantity: grandTotalQuantity,
+                totalSequences: filteredRows.length,
+                totalDays: _dateColumns.length,
+              ),
+              const SizedBox(height: 12),
+
+              // 2. Chart Card with Mode / Type Selector
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 3,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Controls: Mode Selector & Type Selector
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        // Metric selector: Duration (mins) [Green] vs Quantity [Orange]
+                        Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildMetricTab(
+                                label: "Duration (mins)",
+                                icon: Icons.timer_outlined,
+                                activeColor: const Color(0xFF0D9488),
+                                isSelected: _selectedGraphMetric == 'Duration',
+                                onTap: () => setState(
+                                    () => _selectedGraphMetric = 'Duration'),
+                              ),
+                              _buildMetricTab(
+                                label: "Quantity",
+                                icon: Icons.water_drop_outlined,
+                                activeColor: const Color(0xFF16A34A),
+                                isSelected: _selectedGraphMetric == 'Quantity',
+                                onTap: () => setState(
+                                    () => _selectedGraphMetric = 'Quantity'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    // SfCartesianChart with static Y-axis and horizontal scrolling for date range
+                    SizedBox(
+                      height: 320,
+                      child: _buildSfChart(
+                        filteredRows,
+                        overrideScrollController: _zoneGraphScrollController,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // 3. Sequence Breakdown Cards
+              Text(
+                "Sequence Breakdown (${filteredRows.length})",
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              for (var row in filteredRows)
+                _buildSequenceBreakdownCard(
+                    row, grandTotalSeconds, grandTotalQuantity),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildGraphSummaryCards({
+    required int grandTotalSeconds,
+    required num grandTotalQuantity,
+    required int totalSequences,
+    required int totalDays,
+  }) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final isMobile = constraints.maxWidth < 600;
+
+      return isMobile
+          ? Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSummaryCard(
+                        title: "Total Duration",
+                        value: _formatDuration(grandTotalSeconds),
+                        icon: Icons.timer_outlined,
+                        color: const Color(0xFF00897B),
+                        bgColor: const Color(0xFFE0F2F1),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildSummaryCard(
+                        title: "Total Quantity",
+                        value: grandTotalQuantity > 0
+                            ? _formatQuantity(grandTotalQuantity)
+                            : "-",
+                        icon: Icons.water_drop_outlined,
+                        color: const Color(0xFF16A34A),
+                        bgColor: const Color(0xFFF0FDF4),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _buildSummaryCard(
+                        title: "Sequences",
+                        value: "$totalSequences",
+                        icon: Icons.account_tree_outlined,
+                        color: const Color(0xFF2563EB),
+                        bgColor: const Color(0xFFEFF6FF),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _buildSummaryCard(
+                        title: "Date Range",
+                        value: "$totalDays Days",
+                        icon: Icons.date_range_outlined,
+                        color: const Color(0xFF7C3AED),
+                        bgColor: const Color(0xFFF5F3FF),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                Expanded(
+                  child: _buildSummaryCard(
+                    title: "Total Duration",
+                    value: _formatDuration(grandTotalSeconds),
+                    icon: Icons.timer_outlined,
+                    color: const Color(0xFF00897B),
+                    bgColor: const Color(0xFFE0F2F1),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSummaryCard(
+                    title: "Total Quantity",
+                    value: grandTotalQuantity > 0
+                        ? _formatQuantity(grandTotalQuantity)
+                        : "-",
+                    icon: Icons.water_drop_outlined,
+                    color: const Color(0xFF16A34A),
+                    bgColor: const Color(0xFFF0FDF4),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSummaryCard(
+                    title: "Sequences",
+                    value: "$totalSequences",
+                    icon: Icons.account_tree_outlined,
+                    color: const Color(0xFF2563EB),
+                    bgColor: const Color(0xFFEFF6FF),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _buildSummaryCard(
+                    title: "Date Range",
+                    value: "$totalDays Days",
+                    icon: Icons.date_range_outlined,
+                    color: const Color(0xFF7C3AED),
+                    bgColor: const Color(0xFFF5F3FF),
+                  ),
+                ),
+              ],
+            );
+    });
+  }
+
+  Widget _buildSummaryCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required Color bgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black12,
+            blurRadius: 2,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: color, size: 18),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Color(0xFF64748B),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.black,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMetricTab({
+    required String label,
+    required IconData icon,
+    required Color activeColor,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected ? activeColor : Colors.transparent,
+          borderRadius: BorderRadius.circular(4),
+          boxShadow: isSelected
+              ? const [
+                  BoxShadow(
+                    color: Colors.black12,
+                    blurRadius: 2,
+                    offset: Offset(0, 1),
+                  )
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: isSelected ? Colors.white : const Color(0xFF64748B),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                color: isSelected ? Colors.white : const Color(0xFF64748B),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSummaryBadge({
+    required IconData icon,
+    required String label,
+    required String value,
+    required Color color,
+    required Color bgColor,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(
+            "$label: ",
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.bold,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDateWiseSequenceTable(
+    SequenceRowData row, {
+    void Function(VoidCallback)? onStateChange,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const double minTableWidth = 460.0;
+        Widget tableContent = Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            children: [
+              // Header
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(5)),
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        "Date",
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        "Start Time",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        "End Time",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    ),
+                    // Expanded(
+                    //   flex: 3,
+                    //   child: Text(
+                    //     "Duration / Qty",
+                    //     textAlign: TextAlign.center,
+                    //     style: TextStyle(
+                    //       fontSize: 11,
+                    //       fontWeight: FontWeight.bold,
+                    //       color: Color(0xFF0F766E),
+                    //     ),
+                    //   ),
+                    // ),
+                  ],
+                ),
+              ),
+              // Date Rows
+              for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                Builder(builder: (context) {
+                  DateTime d = _dateColumns[dIdx];
+                  String dKey = DateFormat('yyyy-MM-dd').format(d);
+                  SequenceDayData? dayData = row.dayEntries[dKey];
+
+                  bool hasRun = dayData != null && dayData.hasRun;
+
+                  String startStr = (hasRun &&
+                          dayData.actualStartTime.isNotEmpty &&
+                          dayData.actualStartTime != '-')
+                      ? dayData.actualStartTime
+                      : '-';
+                  String endStr = (hasRun &&
+                          dayData.actualEndTime.isNotEmpty &&
+                          dayData.actualEndTime != '-')
+                      ? dayData.actualEndTime
+                      : '-';
+                  String setDurQtyStr = (hasRun &&
+                          dayData.plannedDurationQty.isNotEmpty &&
+                          dayData.plannedDurationQty != '-')
+                      ? dayData.plannedDurationQty
+                      : '-';
+
+                  Color rowBg =
+                      dIdx % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+                  return Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    color: rowBg,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            DateFormat('dd/MM/yyyy').format(d),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight:
+                                  hasRun ? FontWeight.w600 : FontWeight.normal,
+                              color: hasRun
+                                  ? const Color(0xFF1E293B)
+                                  : const Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            startStr.replaceAll('_', ', '),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: startStr != '-'
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: startStr != '-'
+                                  ? const Color(0xFF0F766E)
+                                  : const Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            endStr.replaceAll('_', ', '),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: endStr != '-'
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: endStr != '-'
+                                  ? const Color(0xFF0F766E)
+                                  : const Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                        // Expanded(
+                        //   flex: 3,
+                        //   child: Text(
+                        //     setDurQtyStr,
+                        //     textAlign: TextAlign.center,
+                        //     style: TextStyle(
+                        //       fontSize: 11,
+                        //       fontWeight: setDurQtyStr != '-'
+                        //           ? FontWeight.w600
+                        //           : FontWeight.normal,
+                        //       color: setDurQtyStr != '-'
+                        //           ? const Color(0xFF0F766E)
+                        //           : const Color(0xFF94A3B8),
+                        //     ),
+                        //   ),
+                        // ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+
+        if (constraints.maxWidth < minTableWidth) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: minTableWidth,
+              child: tableContent,
+            ),
+          );
+        }
+        return tableContent;
+      },
+    );
+  }
+
+  Widget _buildDateWiseChannelTable(
+    CumulativeRowData row, {
+    void Function(VoidCallback)? onStateChange,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        const double minTableWidth = 380.0;
+        Widget tableContent = Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Column(
+            children: [
+              // Header
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF1F5F9),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(5)),
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                  ),
+                ),
+                child: const Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        "Date",
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF475569),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        "Duration",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF0F766E),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 3,
+                      child: Text(
+                        "Quantity",
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF166534),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              // Date Rows
+              for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                Builder(builder: (context) {
+                  DateTime d = _dateColumns[dIdx];
+                  String dKey = DateFormat('yyyy-MM-dd').format(d);
+                  CumulativeDayData? dayData = row.dayEntries[dKey];
+
+                  bool hasRun = dayData != null && dayData.hasRun;
+
+                  String setDurStr = (dayData != null &&
+                          dayData.plannedDuration.isNotEmpty &&
+                          dayData.plannedDuration != '-')
+                      ? dayData.plannedDuration
+                      : '-';
+                  String setQtyStr = (dayData != null &&
+                          dayData.plannedQuantity.isNotEmpty &&
+                          dayData.plannedQuantity != '-')
+                      ? dayData.plannedQuantity
+                      : '-';
+
+                  Color rowBg =
+                      dIdx % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+                  return Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    color: rowBg,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            DateFormat('dd/MM/yyyy').format(d),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight:
+                                  hasRun ? FontWeight.w600 : FontWeight.normal,
+                              color: hasRun
+                                  ? const Color(0xFF1E293B)
+                                  : const Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            setDurStr,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: setDurStr != '-'
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: setDurStr != '-'
+                                  ? const Color(0xFF0F766E)
+                                  : const Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            setQtyStr,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: setQtyStr != '-'
+                                  ? FontWeight.w600
+                                  : FontWeight.normal,
+                              color: setQtyStr != '-'
+                                  ? const Color(0xFF166534)
+                                  : const Color(0xFF94A3B8),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+            ],
+          ),
+        );
+
+        if (constraints.maxWidth < minTableWidth) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(
+              width: minTableWidth,
+              child: tableContent,
+            ),
+          );
+        }
+        return tableContent;
+      },
+    );
+  }
+
+  void _showIndividualSequenceGraphDialog(
+    BuildContext context,
+    SequenceRowData row,
+  ) {
+    String localMetric = _selectedGraphMetric;
+    String localChartType = _graphChartType;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final double dialogWidth = math.min(
+              MediaQuery.of(context).size.width * 0.95,
+              800.0,
+            );
+
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 24,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: dialogWidth,
+                  maxHeight: math.min(
+                    MediaQuery.of(context).size.height * 0.9,
+                    720.0,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Row
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2F1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.bar_chart_rounded,
+                              size: 20,
+                              color: Color(0xFF00695C),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  row.progName.isNotEmpty &&
+                                          row.progName != row.seqName
+                                      ? "${row.progName} - ${row.seqName}"
+                                      : row.seqName,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1E293B),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "${DateFormat('dd/MM/yyyy').format(_fromDate)} - ${DateFormat('dd/MM/yyyy').format(_toDate)}",
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close,
+                                size: 20, color: Color(0xFF64748B)),
+                            onPressed: () => Navigator.of(dialogCtx).pop(),
+                            splashRadius: 18,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      const SizedBox(height: 10),
+
+                      // Dialog Body: scrollable
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Metric Summary Badges
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _buildSummaryBadge(
+                                    icon: Icons.timer_outlined,
+                                    label: "Total Duration",
+                                    value: _formatDuration(
+                                        row.totalDurationSeconds),
+                                    color: const Color(0xFF00897B),
+                                    bgColor: const Color(0xFFE0F2F1),
+                                  ),
+                                  _buildSummaryBadge(
+                                    icon: Icons.water_drop_outlined,
+                                    label: "Total Quantity",
+                                    value: row.totalQuantity > 0
+                                        ? _formatQuantity(row.totalQuantity)
+                                        : "-",
+                                    color: const Color(0xFF166534),
+                                    bgColor: const Color(0xFFF0FDF4),
+                                  ),
+                                  _buildSummaryBadge(
+                                    icon: Icons.calendar_today_outlined,
+                                    label: "Total Days",
+                                    value: "${_dateColumns.length} Days",
+                                    color: const Color(0xFF475569),
+                                    bgColor: const Color(0xFFF1F5F9),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              // Controls: Metric & Chart Type Selector
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    padding: const EdgeInsets.all(2),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        _buildMetricTab(
+                                          label: "Duration (mins)",
+                                          icon: Icons.timer_outlined,
+                                          activeColor: const Color(0xFF0D9488),
+                                          isSelected: localMetric == 'Duration',
+                                          onTap: () {
+                                            setDialogState(
+                                                () => localMetric = 'Duration');
+                                          },
+                                        ),
+                                        _buildMetricTab(
+                                          label: "Quantity",
+                                          icon: Icons.water_drop_outlined,
+                                          activeColor: const Color(0xFF16A34A),
+                                          isSelected: localMetric == 'Quantity',
+                                          onTap: () {
+                                            setDialogState(
+                                                () => localMetric = 'Quantity');
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              // Chart Area: Static Y-axis and horizontal scrolling
+                              SizedBox(
+                                height: 240,
+                                child: _buildSfChart(
+                                  [row],
+                                  overrideMetric: localMetric,
+                                  overrideChartType: localChartType,
+                                  overrideScrollController:
+                                      _seqDialogGraphScrollController,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+
+                              // Date Wise Table Below Chart:
+                              _buildDateWiseSequenceTable(row,
+                                  onStateChange: setDialogState),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showIndividualChannelGraphDialog(
+    BuildContext context,
+    CumulativeRowData row,
+  ) {
+    String localMetric = _selectedGraphMetric;
+    String localChartType = _graphChartType;
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final double dialogWidth = math.min(
+              MediaQuery.of(context).size.width * 0.95,
+              800.0,
+            );
+
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 24,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: dialogWidth,
+                  maxHeight: math.min(
+                    MediaQuery.of(context).size.height * 0.9,
+                    720.0,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Row
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2F1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.bar_chart_rounded,
+                              size: 20,
+                              color: Color(0xFF00695C),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "${row.channelCategory} - ${row.channelName}",
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1E293B),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "${DateFormat('dd/MM/yyyy').format(_fromDate)} - ${DateFormat('dd/MM/yyyy').format(_toDate)}",
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close,
+                                size: 20, color: Color(0xFF64748B)),
+                            onPressed: () => Navigator.of(dialogCtx).pop(),
+                            splashRadius: 18,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      const SizedBox(height: 10),
+
+                      // Dialog Body: scrollable
+                      Expanded(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Metric Summary Badges
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _buildSummaryBadge(
+                                    icon: Icons.timer_outlined,
+                                    label: "Total Duration",
+                                    value: _formatDuration(
+                                        row.totalDurationSeconds),
+                                    color: const Color(0xFF00897B),
+                                    bgColor: const Color(0xFFE0F2F1),
+                                  ),
+                                  _buildSummaryBadge(
+                                    icon: Icons.water_drop_outlined,
+                                    label: "Total Quantity",
+                                    value: row.totalQuantity > 0
+                                        ? _formatQuantity(row.totalQuantity)
+                                        : "-",
+                                    color: const Color(0xFF166534),
+                                    bgColor: const Color(0xFFF0FDF4),
+                                  ),
+                                  _buildSummaryBadge(
+                                    icon: Icons.calendar_today_outlined,
+                                    label: "Total Days",
+                                    value: "${_dateColumns.length} Days",
+                                    color: const Color(0xFF475569),
+                                    bgColor: const Color(0xFFF1F5F9),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              // Controls: Metric & Chart Type Selector
+                              Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    padding: const EdgeInsets.all(2),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        _buildMetricTab(
+                                          label: "Duration (mins)",
+                                          icon: Icons.timer_outlined,
+                                          activeColor: const Color(0xFF0D9488),
+                                          isSelected: localMetric == 'Duration',
+                                          onTap: () {
+                                            setDialogState(
+                                                () => localMetric = 'Duration');
+                                          },
+                                        ),
+                                        _buildMetricTab(
+                                          label: "Quantity",
+                                          icon: Icons.water_drop_outlined,
+                                          activeColor: const Color(0xFF16A34A),
+                                          isSelected: localMetric == 'Quantity',
+                                          onTap: () {
+                                            setDialogState(
+                                                () => localMetric = 'Quantity');
+                                          },
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+
+                              // Chart Area: Static Y-axis and horizontal scrolling
+                              SizedBox(
+                                height: 240,
+                                child: _buildCumulativeSfChart(
+                                  [row],
+                                  overrideMetric: localMetric,
+                                  overrideChartType: localChartType,
+                                  overrideScrollController:
+                                      _chanDialogGraphScrollController,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+
+                              // Date Wise Table Below Chart:
+                              _buildDateWiseChannelTable(row,
+                                  onStateChange: setDialogState),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showIndividualPumpGraphDialog(
+    BuildContext context,
+    CumulativeRowData row,
+  ) {
+    String localMetric = 'Runtime';
+
+    showDialog(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final double dialogWidth = math.min(
+              MediaQuery.of(context).size.width * 0.92,
+              750.0,
+            );
+
+            return Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              backgroundColor: Colors.white,
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 24,
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: dialogWidth,
+                  maxHeight: math.min(
+                    MediaQuery.of(context).size.height * 0.85,
+                    540.0,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Header Row
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE0F2F1),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: const Icon(
+                              Icons.bar_chart_rounded,
+                              size: 20,
+                              color: Color(0xFF00695C),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  "${row.channelCategory} - ${row.channelName}",
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF1E293B),
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  "${DateFormat('dd/MM/yyyy').format(_fromDate)} - ${DateFormat('dd/MM/yyyy').format(_toDate)}",
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.close,
+                                size: 20, color: Color(0xFF64748B)),
+                            onPressed: () => Navigator.of(dialogCtx).pop(),
+                            splashRadius: 18,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                      const SizedBox(height: 10),
+
+                      // Metric Summary Badges: Runtime, Total Power, Total Power Off, Total Days
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          _buildSummaryBadge(
+                            icon: Icons.timer_outlined,
+                            label: "Total Runtime",
+                            value: _formatDuration(row.totalDurationSeconds),
+                            color: const Color(0xFF00897B),
+                            bgColor: const Color(0xFFE0F2F1),
+                          ),
+                          _buildSummaryBadge(
+                            icon: Icons.bolt_outlined,
+                            label: "Total Power On",
+                            value: _formatDuration(row.totalPowerOnSeconds),
+                            color: const Color(0xFF1D4ED8),
+                            bgColor: const Color(0xFFEFF6FF),
+                          ),
+                          _buildSummaryBadge(
+                            icon: Icons.power_off_outlined,
+                            label: "Total Power Off",
+                            value: row.totalPowerOffSeconds > 0
+                                ? _formatDuration(row.totalPowerOffSeconds)
+                                : "0h 0m",
+                            color: const Color(0xFFDC2626),
+                            bgColor: const Color(0xFFFEF2F2),
+                          ),
+                          _buildSummaryBadge(
+                            icon: Icons.calendar_today_outlined,
+                            label: "Total Days",
+                            value: "${_dateColumns.length} Days",
+                            color: const Color(0xFF475569),
+                            bgColor: const Color(0xFFF1F5F9),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+
+                      // Controls: Metric Selector Tabs
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF1F5F9),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildMetricTab(
+                                label: "Runtime (mins)",
+                                icon: Icons.timer_outlined,
+                                activeColor: const Color(0xFF0D9488),
+                                isSelected: localMetric == 'Runtime',
+                                onTap: () {
+                                  setDialogState(() => localMetric = 'Runtime');
+                                },
+                              ),
+                              _buildMetricTab(
+                                label: "Total Power On (mins)",
+                                icon: Icons.bolt_outlined,
+                                activeColor: const Color(0xFF1D4ED8),
+                                isSelected: localMetric == 'Total Power On',
+                                onTap: () {
+                                  setDialogState(
+                                      () => localMetric = 'Total Power On');
+                                },
+                              ),
+                              _buildMetricTab(
+                                label: "Total Power Off (mins)",
+                                icon: Icons.power_off_outlined,
+                                activeColor: const Color(0xFFDC2626),
+                                isSelected: localMetric == 'Total Power Off',
+                                onTap: () {
+                                  setDialogState(
+                                      () => localMetric = 'Total Power Off');
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+
+                      // Chart Area: Static Y-axis and horizontal scrolling
+                      Expanded(
+                        child: _buildPumpSfChart(
+                          [row],
+                          overrideMetric: localMetric,
+                          overrideScrollController:
+                              _pumpDialogGraphScrollController,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildSfChart(
+    List<SequenceRowData> rows, {
+    String? overrideMetric,
+    String? overrideChartType,
+    ScrollController? overrideScrollController,
+  }) {
+    List<_ZoneChartPoint> dataPoints = [];
+
+    // Always Date Wise
+    for (var d in _dateColumns) {
+      String dKey = DateFormat('yyyy-MM-dd').format(d);
+      String label = "${d.day}/${DateFormat('MMM').format(d).toLowerCase()}";
+      int sumSec = 0;
+      num sumQty = 0;
+      for (var r in rows) {
+        if (r.dayEntries.containsKey(dKey)) {
+          sumSec += r.dayEntries[dKey]!.durationCompletedSeconds;
+          sumQty += r.dayEntries[dKey]!.quantityCompleted;
+        }
+      }
+      double durMinutes = sumSec / 60.0;
+      dataPoints.add(_ZoneChartPoint(
+        xLabel: label,
+        durationMinutes: durMinutes,
+        durationFormatted: _formatDuration(sumSec),
+        quantity: sumQty.toDouble(),
+      ));
+    }
+
+    final String metric = overrideMetric ?? _selectedGraphMetric;
+    final String chartType = overrideChartType ?? _graphChartType;
+    final bool isDuration = metric == 'Duration';
+    final ScrollController scrollController =
+        overrideScrollController ?? _zoneGraphScrollController;
+
+    return _buildResponsiveStaticAxisChart(
+      dataPoints: dataPoints,
+      isDuration: isDuration,
+      chartType: chartType,
+      scrollController: scrollController,
+    );
+  }
+
+  Widget _buildResponsiveStaticAxisChart({
+    required List<_ZoneChartPoint> dataPoints,
+    required bool isDuration,
+    required String chartType,
+    required ScrollController scrollController,
+  }) {
+    double rawMax = 0;
+    for (var p in dataPoints) {
+      double val = isDuration ? p.durationMinutes : p.quantity;
+      if (val > rawMax) rawMax = val;
+    }
+    if (rawMax <= 0) rawMax = 10;
+    double targetMax = rawMax * 1.15;
+    double magnitude =
+        math.pow(10, (math.log(targetMax) / math.ln10).floor()).toDouble();
+    if (magnitude <= 0) magnitude = 1;
+    double fraction = targetMax / magnitude;
+    double niceStep;
+    if (fraction <= 1.2) {
+      niceStep = 0.2 * magnitude;
+    } else if (fraction <= 2.5) {
+      niceStep = 0.5 * magnitude;
+    } else if (fraction <= 5.0) {
+      niceStep = 1.0 * magnitude;
+    } else {
+      niceStep = 2.0 * magnitude;
+    }
+    double maxY = (targetMax / niceStep).ceil() * niceStep;
+    double intervalY = niceStep;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Static Top Legend
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 12,
+              height: 12,
+              decoration: BoxDecoration(
+                color: isDuration
+                    ? const Color(0xFF0D9488)
+                    : const Color(0xFF16A34A),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              isDuration ? "Duration (mins)" : "Quantity",
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF334155),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // 2. Chart Body: Static Left Y-Axis + Scrollable Right Plot Area
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const double yAxisWidth = 56.0;
+              final double availablePlotWidth =
+                  math.max(0, constraints.maxWidth - yAxisWidth);
+              const double minWidthPerDate = 45.0;
+              final double calculatedPlotWidth =
+                  dataPoints.length * minWidthPerDate;
+              final double plotWidth =
+                  math.max(availablePlotWidth, calculatedPlotWidth);
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // STATIC LEFT Y-AXIS (Title, Numbers, Ticks)
+                  SizedBox(
+                    width: yAxisWidth,
+                    child: SfCartesianChart(
+                      margin: const EdgeInsets.only(bottom: 22),
+                      plotAreaBorderWidth: 0,
+                      primaryYAxis: NumericAxis(
+                        minimum: 0,
+                        maximum: maxY,
+                        interval: intervalY,
+                        title: AxisTitle(
+                          text: isDuration ? "Duration (mins)" : "Quantity",
+                          textStyle: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: isDuration
+                                ? const Color(0xFF0F766E)
+                                : const Color(0xFF166534),
+                          ),
+                        ),
+                        axisLine: const AxisLine(color: Color(0xFFCBD5E1)),
+                        majorTickLines: const MajorTickLines(
+                            size: 4, color: Color(0xFFCBD5E1)),
+                        majorGridLines: const MajorGridLines(width: 0),
+                        labelStyle: const TextStyle(
+                            fontSize: 10, color: Color(0xFF64748B)),
+                      ),
+                      primaryXAxis: CategoryAxis(
+                        isVisible: true,
+                        labelRotation: dataPoints.length > 7 ? -45 : 0,
+                        labelStyle: const TextStyle(
+                            fontSize: 10.5, color: Colors.transparent),
+                        axisLine: const AxisLine(width: 0),
+                        majorTickLines: const MajorTickLines(size: 0),
+                        majorGridLines: const MajorGridLines(width: 0),
+                      ),
+                      series: <CartesianSeries<_ZoneChartPoint, String>>[
+                        ColumnSeries<_ZoneChartPoint, String>(
+                          dataSource:
+                              dataPoints.isNotEmpty ? [dataPoints.first] : [],
+                          xValueMapper: (_ZoneChartPoint p, _) => p.xLabel,
+                          yValueMapper: (_ZoneChartPoint p, _) => 0,
+                          color: Colors.transparent,
+                          width: 0,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // SCROLLABLE RIGHT PLOT AREA & X-AXIS
+                  Expanded(
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context).copyWith(
+                        dragDevices: {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.mouse,
+                          PointerDeviceKind.trackpad,
+                          PointerDeviceKind.stylus,
+                        },
+                      ),
+                      child: RawScrollbar(
+                        controller: scrollController,
+                        thumbVisibility: true,
+                        trackVisibility: true,
+                        thickness: 6.0,
+                        radius: const Radius.circular(3),
+                        thumbColor: const Color(0xFF00695C),
+                        trackColor: const Color(0xFFE2E8F0),
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: SingleChildScrollView(
+                          controller: scrollController,
+                          scrollDirection: Axis.horizontal,
+                          physics: const ClampingScrollPhysics(),
+                          child: SizedBox(
+                            width: plotWidth,
+                            child: SfCartesianChart(
+                              margin: const EdgeInsets.only(bottom: 22),
+                              plotAreaBorderWidth: 0,
+                              tooltipBehavior: TooltipBehavior(
+                                enable: true,
+                                shared: false,
+                                builder: (dynamic data,
+                                    dynamic point,
+                                    dynamic series,
+                                    int pointIndex,
+                                    int seriesIndex) {
+                                  if (pointIndex < 0 ||
+                                      pointIndex >= dataPoints.length) {
+                                    return const SizedBox();
+                                  }
+                                  final p = dataPoints[pointIndex];
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1E293B),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          p.xLabel,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 11.5),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isDuration
+                                                  ? Icons.timer_outlined
+                                                  : Icons.water_drop_outlined,
+                                              size: 12,
+                                              color: isDuration
+                                                  ? const Color(0xFF2DD4BF)
+                                                  : const Color(0xFF4ADE80),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              isDuration
+                                                  ? "Duration: ${p.durationFormatted}"
+                                                  : "Quantity: ${p.quantity > 0 ? _formatQuantity(p.quantity) : '-'}",
+                                              style: TextStyle(
+                                                color: isDuration
+                                                    ? const Color(0xFF2DD4BF)
+                                                    : const Color(0xFF4ADE80),
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                              primaryXAxis: CategoryAxis(
+                                labelRotation: dataPoints.length > 7 ? -45 : 0,
+                                labelStyle: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                majorGridLines: const MajorGridLines(width: 0),
+                                axisLine:
+                                    const AxisLine(color: Color(0xFFCBD5E1)),
+                              ),
+                              primaryYAxis: NumericAxis(
+                                minimum: 0,
+                                maximum: maxY,
+                                interval: intervalY,
+                                isVisible: true,
+                                labelsExtent: 0,
+                                labelStyle: const TextStyle(
+                                    fontSize: 0, color: Colors.transparent),
+                                title: const AxisTitle(text: ''),
+                                axisLine: const AxisLine(
+                                    color: Color(0xFFCBD5E1), width: 1),
+                                majorTickLines: const MajorTickLines(size: 0),
+                                majorGridLines: const MajorGridLines(
+                                  color: Color(0xFFF1F5F9),
+                                  width: 1,
+                                ),
+                              ),
+                              series: _buildChartSeries(
+                                  dataPoints, isDuration, chartType),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<CartesianSeries<_ZoneChartPoint, String>> _buildChartSeries(
+      List<_ZoneChartPoint> data, bool isDuration,
+      [String? overrideChartType]) {
+    if (isDuration) {
+      // Duration: Column series in Green / Teal
+      return [
+        ColumnSeries<_ZoneChartPoint, String>(
+          name: 'Duration (mins)',
+          dataSource: data,
+          xValueMapper: (_ZoneChartPoint p, _) => p.xLabel,
+          yValueMapper: (_ZoneChartPoint p, _) => p.durationMinutes,
+          color: const Color(0xFF0D9488),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+          width: 0.4,
+        ),
+      ];
+    } else {
+      // Quantity: Column series in Green
+      return [
+        ColumnSeries<_ZoneChartPoint, String>(
+          name: 'Quantity',
+          dataSource: data,
+          xValueMapper: (_ZoneChartPoint p, _) => p.xLabel,
+          yValueMapper: (_ZoneChartPoint p, _) => p.quantity,
+          color: const Color(0xFF16A34A),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+          width: 0.4,
+        ),
+      ];
+    }
+  }
+
+  Widget _buildSequenceBreakdownCard(
+      SequenceRowData row, int grandTotalSeconds, num grandTotalQuantity) {
+    bool isExpanded = _expandedBreakdownKeys.contains(row.key);
+
+    Widget toggleBtn = InkWell(
+      onTap: () {
+        setState(() {
+          if (isExpanded) {
+            _expandedBreakdownKeys.remove(row.key);
+          } else {
+            _expandedBreakdownKeys.add(row.key);
+          }
+        });
+      },
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE0F2F1),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
+        ),
+        child: Icon(
+          isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+          size: 16,
+          color: const Color(0xFF0F766E),
+        ),
+      ),
+    );
+
+    Widget durationBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE0F2F1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.timer_outlined, size: 11, color: Color(0xFF0F766E)),
+          const SizedBox(width: 3),
+          Text(
+            _formatDuration(row.totalDurationSeconds),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0F766E),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    Widget quantityBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF0FDF4),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.water_drop_outlined,
+              size: 11, color: Color(0xFF166534)),
+          const SizedBox(width: 3),
+          Text(
+            row.totalQuantity > 0 ? _formatQuantity(row.totalQuantity) : "-",
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF166534),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 460;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isNarrow) ...[
+                // Mobile / Narrow: Row 1 = Sequence Badge + Program Name + Toggle
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                            color: const Color(0xFFC8E6C9), width: 1),
+                      ),
+                      child: Text(
+                        row.seqName,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2E7D32),
+                        ),
+                      ),
+                    ),
+                    if (row.progName.isNotEmpty &&
+                        row.progName != row.seqName) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "(${row.progName})",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      const Spacer(),
+                    ],
+                    toggleBtn,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                // Mobile / Narrow: Row 2 = Duration Badge & Quantity Badge
+                Row(
+                  children: [
+                    durationBadge,
+                    const SizedBox(width: 6),
+                    quantityBadge,
+                  ],
+                ),
+              ] else ...[
+                // Wide / Tablet / Desktop: Single Row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                  color: const Color(0xFFC8E6C9), width: 1),
+                            ),
+                            child: Text(
+                              row.seqName,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2E7D32),
+                              ),
+                            ),
+                          ),
+                          if (row.progName.isNotEmpty &&
+                              row.progName != row.seqName) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                "(${row.progName})",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        durationBadge,
+                        const SizedBox(width: 6),
+                        quantityBadge,
+                        const SizedBox(width: 6),
+                        toggleBtn,
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+
+              // Expanded Date-wise Duration, Quantity & Total breakdown
+              if (isExpanded) ...[
+                const SizedBox(height: 10),
+                _buildDateWiseSequenceTable(row),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  // ===========================================================================
+  // PUMP LOG IMPLEMENTATION (Api, Filtering, Tables & Graph)
+  // ===========================================================================
+
+  List<CumulativeRowData> _getFilteredPumpRows() {
+    if (_selectedPumpFilter == 'All Pumps') {
+      return _pumpRows;
+    }
+    return _pumpRows
+        .where((r) => r.channelCategory == _selectedPumpFilter)
+        .toList();
+  }
+
+  List<String> _getPumpNames(MasterControllerModel? masterData,
+      int nodeControllerId, int controllerId) {
+    if (masterData != null) {
+      final targetControllerId =
+          nodeControllerId != 0 ? nodeControllerId : controllerId;
+
+      var targetPumps = masterData.configObjects
+          .where((e) =>
+              e.objectId == 5 &&
+              (e.controllerId == targetControllerId ||
+                  ((nodeControllerId == 0 ||
+                          nodeControllerId == controllerId) &&
+                      (e.controllerId == 0 ||
+                          e.controllerId == null ||
+                          e.controllerId == controllerId))))
+          .toList();
+
+      if (targetPumps.isEmpty &&
+          (nodeControllerId == 0 || nodeControllerId == controllerId)) {
+        targetPumps =
+            masterData.configObjects.where((e) => e.objectId == 5).toList();
+      }
+
+      if (targetPumps.isNotEmpty) {
+        targetPumps.sort((a, b) => a.sNo.compareTo(b.sNo));
+        final List<String> names = [];
+        for (var pump in targetPumps) {
+          final name = pump.name.isNotEmpty
+              ? pump.name
+              : (targetPumps.length == 1 ? "Pump" : "Pump ${names.length + 1}");
+          names.add(name);
+        }
+        return names;
+      }
+
+      if (nodeControllerId != 0) {
+        final matchingNode = masterData.nodeList
+            .where((n) => n.controllerId == nodeControllerId)
+            .firstOrNull;
+        if (matchingNode != null && matchingNode.deviceName.isNotEmpty) {
+          return [matchingNode.deviceName];
+        }
+      }
+    }
+    return ["Pump"];
+  }
+
+  Future<void> fetchPumpLogApi() async {
+    if (mounted) {
+      setState(() {
+        _isPumpLoading = true;
+      });
+    }
+
+    try {
+      final int userId =
+          widget.userData['customerId'] ?? widget.userData['userId'] ?? 1002;
+      final int controllerId = widget.masterData?.controllerId ??
+          widget.userData['controllerId'] ??
+          3382;
+
+      final userData = {
+        'userId': userId,
+        'controllerId': controllerId,
+      };
+
+      List fetchedDevices = [];
+      try {
+        final result =
+            await LogRepository(HttpService()).getUserNodePumpList(userData);
+        if (result.statusCode == 200) {
+          final resData = jsonDecode(result.body);
+          if (resData['data'] is List && (resData['data'] as List).isNotEmpty) {
+            fetchedDevices = resData['data'];
+          }
+        }
+      } catch (e) {
+        debugPrint("Error fetching pump device list: $e");
+      }
+
+      if (fetchedDevices.isEmpty && widget.masterData != null) {
+        if (AppConstants.ecoGemAndPlusModelList
+            .contains(widget.masterData!.modelId)) {
+          fetchedDevices = [
+            {
+              'deviceName': widget.masterData!.deviceName,
+              'deviceId': widget.masterData!.deviceId,
+              'controllerId': 0,
+            }
+          ];
+        } else if (widget.masterData!.nodeList.isNotEmpty) {
+          final pumpNodes = widget.masterData!.nodeList.where((n) {
+            return AppConstants.pumpList.contains(n.modelId) ||
+                n.categoryId == 1 ||
+                n.categoryName.toLowerCase().contains('pump');
+          }).toList();
+          final nodesToUse =
+              pumpNodes.isNotEmpty ? pumpNodes : widget.masterData!.nodeList;
+          fetchedDevices = nodesToUse
+              .map((n) => {
+                    'deviceName': n.deviceName.isNotEmpty
+                        ? n.deviceName
+                        : 'Node ${n.serialNumber}',
+                    'deviceId': n.deviceId,
+                    'controllerId': n.controllerId,
+                  })
+              .toList();
+        } else {
+          fetchedDevices = [
+            {
+              'deviceName': widget.masterData!.deviceName,
+              'deviceId': widget.masterData!.deviceId,
+              'controllerId': 0,
+            }
+          ];
+        }
+      }
+
+      if (fetchedDevices.isEmpty) {
+        fetchedDevices = [
+          {
+            'deviceName': 'Pump (L3R)',
+            'deviceId': '',
+            'controllerId': 0,
+          }
+        ];
+      }
+
+      // Ensure _dateColumns is populated
+      if (_dateColumns.isEmpty) {
+        List<DateTime> dates = [];
+        DateTime cur = _fromDate;
+        while (!cur.isAfter(_toDate)) {
+          dates.add(cur);
+          cur = cur.add(const Duration(days: 1));
+        }
+        _dateColumns = dates;
+      }
+
+      String fromDateStr = DateFormat('yyyy-MM-dd').format(_fromDate);
+      String toDateStr = DateFormat('yyyy-MM-dd').format(_toDate);
+
+      List<CumulativeRowData> pumpRows = [];
+      Set<String> pumpFilterOptions = {'All Pumps'};
+
+      for (var dev in fetchedDevices) {
+        int nodeCtrlId = dev['controllerId'] ?? 0;
+        if (nodeCtrlId == controllerId) {
+          nodeCtrlId = 0;
+        }
+
+        String rawDevName = dev['deviceName']?.toString().trim() ?? 'Pump';
+        String devId = dev['deviceId']?.toString().trim() ?? '';
+        String shortMac =
+            devId.length >= 4 ? devId.substring(devId.length - 4) : devId;
+        String devDisplayName = fetchedDevices.length > 1 && shortMac.isNotEmpty
+            ? "$rawDevName ($shortMac)"
+            : rawDevName;
+
+        pumpFilterOptions.add(devDisplayName);
+
+        Map<String, dynamic> reqBody = {
+          "userId": userId,
+          "controllerId": controllerId,
+          "nodeControllerId": nodeCtrlId,
+          "fromDate": fromDateStr,
+          "toDate": toDateStr,
+          "needSum": false,
+        };
+
+        debugPrint('PUMP HOURLY API REQUEST: ${jsonEncode(reqBody)}');
+
+        List<MotorDataHourly> hourlyList = [];
+        try {
+          final res = await LogRepository(HttpService())
+              .getUserPumpHourlyLog(reqBody, nodeCtrlId != 0);
+          if (res.statusCode == 200) {
+            final resJson = jsonDecode(res.body);
+            final rawData = resJson['data'];
+            List rawList = [];
+            if (rawData is List) {
+              rawList = rawData;
+            } else if (rawData is Map) {
+              if (rawData['log'] is List) {
+                rawList = rawData['log'];
+              } else if (rawData['data'] is List) {
+                rawList = rawData['data'];
+              } else {
+                rawList = [rawData];
+              }
+            }
+            hourlyList = rawList
+                .map((item) => MotorDataHourly.fromJson(
+                    Map<String, dynamic>.from(item as Map)))
+                .toList();
+          }
+        } catch (e) {
+          debugPrint("Error fetching pump hourly log for $devDisplayName: $e");
+        }
+
+        final pumpNames = _getPumpNames(
+          widget.masterData,
+          nodeCtrlId,
+          controllerId,
+        );
+
+        final int targetCtrlId = nodeCtrlId != 0 ? nodeCtrlId : controllerId;
+        final bool hasConfiguredPumps = widget.masterData != null &&
+            widget.masterData!.configObjects.any((e) =>
+                e.objectId == 5 &&
+                (e.controllerId == targetCtrlId ||
+                    ((nodeCtrlId == 0 || nodeCtrlId == controllerId) &&
+                        (e.controllerId == 0 ||
+                            e.controllerId == null ||
+                            e.controllerId == controllerId))));
+
+        bool hasMotor3Run =
+            hourlyList.any((h) => _parseDurationToSeconds(h.motorRunTime3) > 0);
+        bool hasMotor2Run =
+            hourlyList.any((h) => _parseDurationToSeconds(h.motorRunTime2) > 0);
+
+        int numPumps = pumpNames.isNotEmpty ? pumpNames.length : 1;
+        if (!hasConfiguredPumps) {
+          for (var h in hourlyList) {
+            if (h.numberOfPumps > numPumps) numPumps = h.numberOfPumps;
+          }
+        }
+        if (hasMotor3Run && numPumps < 3) numPumps = 3;
+        if (hasMotor2Run && numPumps < 2) numPumps = 2;
+        numPumps = numPumps.clamp(1, 3);
+
+        // Build entries map by date
+        Map<String, MotorDataHourly> dateMap = {};
+        for (var h in hourlyList) {
+          if (h.date.isNotEmpty) {
+            String rawDate = h.date.split(' ')[0].split('T')[0].trim();
+            String? normalizedDate;
+            try {
+              if (rawDate.contains('-')) {
+                var parts = rawDate.split('-');
+                if (parts[0].length == 4) {
+                  normalizedDate =
+                      "${parts[0]}-${parts[1].padLeft(2, '0')}-${parts[2].padLeft(2, '0')}";
+                } else if (parts[2].length == 4) {
+                  normalizedDate =
+                      "${parts[2]}-${parts[1].padLeft(2, '0')}-${parts[0].padLeft(2, '0')}";
+                }
+              } else if (rawDate.contains('/')) {
+                var parts = rawDate.split('/');
+                if (parts[0].length == 4) {
+                  normalizedDate =
+                      "${parts[0]}-${parts[1].padLeft(2, '0')}-${parts[2].padLeft(2, '0')}";
+                } else if (parts[2].length == 4) {
+                  normalizedDate =
+                      "${parts[2]}-${parts[1].padLeft(2, '0')}-${parts[0].padLeft(2, '0')}";
+                }
+              }
+            } catch (_) {}
+            normalizedDate ??= rawDate;
+            dateMap[normalizedDate] = h;
+          }
+        }
+
+        if (hourlyList.isNotEmpty &&
+            !dateMap.containsKey(fromDateStr) &&
+            fromDateStr == toDateStr) {
+          dateMap[fromDateStr] = hourlyList.first;
+        }
+
+        // 1. Pump row
+        String p1Name = pumpNames.isNotEmpty && pumpNames[0] != "Pump"
+            ? pumpNames[0]
+            : (numPumps > 1
+                ? "Pump 1"
+                : (pumpNames.isNotEmpty ? pumpNames[0] : "Pump"));
+        Map<String, CumulativeDayData> p1DayEntries = {};
+        int p1TotalSec = 0;
+        int p1TotalPowerOnSec = 0;
+        int p1TotalPowerOffSec = 0;
+
+        for (var d in _dateColumns) {
+          String dKey = DateFormat('yyyy-MM-dd').format(d);
+          int sec = 0;
+          int powerOnSec = 0;
+          int powerOffSec = 0;
+          bool hasRecord = dateMap.containsKey(dKey);
+
+          if (hasRecord) {
+            final h = dateMap[dKey]!;
+            sec = _parseDurationToSeconds(h.motorRunTime1);
+            powerOnSec = _parseDurationToSeconds(h.totalPowerOnTime);
+            powerOffSec = _parseDurationToSeconds(h.powerOffTime);
+          }
+
+          p1DayEntries[dKey] = CumulativeDayData(
+            durationSeconds: sec,
+            powerOnSeconds: powerOnSec,
+            powerOffSeconds: powerOffSec,
+            hasRun: hasRecord,
+          );
+          p1TotalSec += sec;
+          p1TotalPowerOnSec += powerOnSec;
+          p1TotalPowerOffSec += powerOffSec;
+        }
+
+        pumpRows.add(CumulativeRowData(
+          key: "${devDisplayName}_pump1",
+          channelCategory: devDisplayName,
+          channelName: p1Name,
+          channelSNo: 1,
+          dayEntries: p1DayEntries,
+          totalDurationSeconds: p1TotalSec,
+          totalPowerOnSeconds: p1TotalPowerOnSec,
+          totalPowerOffSeconds: p1TotalPowerOffSec,
+        ));
+
+        // 2. Pump 2 row
+        if (numPumps >= 2) {
+          String p2Name = pumpNames.length > 1 ? pumpNames[1] : "Pump 2";
+          Map<String, CumulativeDayData> p2DayEntries = {};
+          int p2TotalSec = 0;
+          int p2TotalPowerOnSec = 0;
+          int p2TotalPowerOffSec = 0;
+
+          for (var d in _dateColumns) {
+            String dKey = DateFormat('yyyy-MM-dd').format(d);
+            int sec = 0;
+            int powerOnSec = 0;
+            int powerOffSec = 0;
+            bool hasRecord = dateMap.containsKey(dKey);
+
+            if (hasRecord) {
+              final h = dateMap[dKey]!;
+              sec = _parseDurationToSeconds(h.motorRunTime2);
+              powerOnSec = _parseDurationToSeconds(h.totalPowerOnTime);
+              powerOffSec = _parseDurationToSeconds(h.powerOffTime);
+            }
+
+            p2DayEntries[dKey] = CumulativeDayData(
+              durationSeconds: sec,
+              powerOnSeconds: powerOnSec,
+              powerOffSeconds: powerOffSec,
+              hasRun: hasRecord,
+            );
+            p2TotalSec += sec;
+            p2TotalPowerOnSec += powerOnSec;
+            p2TotalPowerOffSec += powerOffSec;
+          }
+
+          pumpRows.add(CumulativeRowData(
+            key: "${devDisplayName}_pump2",
+            channelCategory: devDisplayName,
+            channelName: p2Name,
+            channelSNo: 2,
+            dayEntries: p2DayEntries,
+            totalDurationSeconds: p2TotalSec,
+            totalPowerOnSeconds: p2TotalPowerOnSec,
+            totalPowerOffSeconds: p2TotalPowerOffSec,
+          ));
+        }
+
+        // 3. Pump 3 row (if available)
+        if (numPumps >= 3) {
+          String p3Name = pumpNames.length > 2 ? pumpNames[2] : "Pump 3";
+          Map<String, CumulativeDayData> p3DayEntries = {};
+          int p3TotalSec = 0;
+          int p3TotalPowerOnSec = 0;
+          int p3TotalPowerOffSec = 0;
+
+          for (var d in _dateColumns) {
+            String dKey = DateFormat('yyyy-MM-dd').format(d);
+            int sec = 0;
+            int powerOnSec = 0;
+            int powerOffSec = 0;
+            bool hasRecord = dateMap.containsKey(dKey);
+
+            if (hasRecord) {
+              final h = dateMap[dKey]!;
+              sec = _parseDurationToSeconds(h.motorRunTime3);
+              powerOnSec = _parseDurationToSeconds(h.totalPowerOnTime);
+              powerOffSec = _parseDurationToSeconds(h.powerOffTime);
+            }
+
+            p3DayEntries[dKey] = CumulativeDayData(
+              durationSeconds: sec,
+              powerOnSeconds: powerOnSec,
+              powerOffSeconds: powerOffSec,
+              hasRun: hasRecord,
+            );
+            p3TotalSec += sec;
+            p3TotalPowerOnSec += powerOnSec;
+            p3TotalPowerOffSec += powerOffSec;
+          }
+
+          pumpRows.add(CumulativeRowData(
+            key: "${devDisplayName}_pump3",
+            channelCategory: devDisplayName,
+            channelName: p3Name,
+            channelSNo: 3,
+            dayEntries: p3DayEntries,
+            totalDurationSeconds: p3TotalSec,
+            totalPowerOnSeconds: p3TotalPowerOnSec,
+            totalPowerOffSeconds: p3TotalPowerOffSec,
+          ));
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _pumpRows = pumpRows;
+          _pumpDropdownOptions = pumpFilterOptions.toList();
+          if (!_pumpDropdownOptions.contains(_selectedPumpFilter)) {
+            _selectedPumpFilter = 'All Pumps';
+          }
+        });
+      }
+    } catch (e, stack) {
+      debugPrint("Error in fetchPumpLogApi: $e\n$stack");
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPumpLoading = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildPumpLogGraphView(BuildContext context) {
+    if (_isPumpLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    var filteredRows = _getFilteredPumpRows();
+
+    if (_dateColumns.isEmpty || filteredRows.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40.0),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Center(
+          child: Text(
+            "No data available for graph",
+            style: TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Totals calculation
+    int grandTotalRunSec = 0;
+    int grandTotalPowerOnSec = 0;
+    int grandTotalPowerOffSec = 0;
+
+    for (var r in filteredRows) {
+      grandTotalRunSec += r.totalDurationSeconds;
+      grandTotalPowerOnSec += r.totalPowerOnSeconds;
+      grandTotalPowerOffSec += r.totalPowerOffSeconds;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              // 1. Metric Summary Cards
+              _buildPumpGraphSummaryCards(
+                grandTotalRunSeconds: grandTotalRunSec,
+                grandTotalPowerOnSeconds: grandTotalPowerOnSec,
+                grandTotalPowerOffSeconds: grandTotalPowerOffSec,
+                totalPumps: filteredRows.length,
+                totalDays: _dateColumns.length,
+              ),
+              const SizedBox(height: 12),
+
+              // 2. Chart Card
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: const Color(0xFFE2E8F0)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black12,
+                      blurRadius: 3,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Controls: Metric Selector Tabs
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        padding: const EdgeInsets.all(2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _buildMetricTab(
+                              label: "Runtime (mins)",
+                              icon: Icons.timer_outlined,
+                              activeColor: const Color(0xFF0D9488),
+                              isSelected: _selectedPumpGraphMetric == 'Runtime',
+                              onTap: () => setState(
+                                  () => _selectedPumpGraphMetric = 'Runtime'),
+                            ),
+                            _buildMetricTab(
+                              label: "Total Power On(mins)",
+                              icon: Icons.bolt_outlined,
+                              activeColor: const Color(0xFF1D4ED8),
+                              isSelected:
+                                  _selectedPumpGraphMetric == 'Total Power On',
+                              onTap: () => setState(() =>
+                                  _selectedPumpGraphMetric = 'Total Power On'),
+                            ),
+                            _buildMetricTab(
+                              label: "Total Power Off (mins)",
+                              icon: Icons.power_off_outlined,
+                              activeColor: const Color(0xFFDC2626),
+                              isSelected:
+                                  _selectedPumpGraphMetric == 'Total Power Off',
+                              onTap: () => setState(() =>
+                                  _selectedPumpGraphMetric = 'Total Power Off'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
+                    // SfCartesianChart with static Y-axis and horizontal scrolling
+                    SizedBox(
+                      height: 320,
+                      child: _buildPumpSfChart(
+                        filteredRows,
+                        overrideMetric: _selectedPumpGraphMetric,
+                        overrideScrollController: _pumpGraphScrollController,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // 3. Pump Breakdown Cards
+              Text(
+                "Pump Breakdown (${filteredRows.length})",
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xFF1E293B),
+                ),
+              ),
+              const SizedBox(height: 8),
+
+              for (var row in filteredRows) _buildPumpBreakdownCard(row),
+              const SizedBox(height: 16),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildPumpGraphSummaryCards({
+    required int grandTotalRunSeconds,
+    required int grandTotalPowerOnSeconds,
+    required int grandTotalPowerOffSeconds,
+    required int totalPumps,
+    required int totalDays,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        double cardWidth = (constraints.maxWidth - (3 * 8)) / 4;
+        if (constraints.maxWidth < 650) {
+          cardWidth = (constraints.maxWidth - 8) / 2;
+        }
+
+        Widget card(
+            String title, String val, IconData icon, Color color, Color bg) {
+          return Container(
+            width: cardWidth,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: color.withValues(alpha: 0.2)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Icon(icon, size: 18, color: color),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: color,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        val,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: color,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            card(
+              "Total Runtime",
+              _formatDuration(grandTotalRunSeconds),
+              Icons.timer_outlined,
+              const Color(0xFF0F766E),
+              const Color(0xFFE0F2F1),
+            ),
+            card(
+              "Total Power On",
+              _formatDuration(grandTotalPowerOnSeconds),
+              Icons.bolt_outlined,
+              const Color(0xFF1D4ED8),
+              const Color(0xFFEFF6FF),
+            ),
+            card(
+              "Total Power Off",
+              grandTotalPowerOffSeconds > 0
+                  ? _formatDuration(grandTotalPowerOffSeconds)
+                  : "0h 0m",
+              Icons.power_off_outlined,
+              const Color(0xFFDC2626),
+              const Color(0xFFFEF2F2),
+            ),
+            card(
+              "Total Days",
+              "$totalDays Days",
+              Icons.calendar_today_outlined,
+              const Color(0xFF475569),
+              const Color(0xFFF1F5F9),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPumpBreakdownCard(CumulativeRowData row) {
+    bool isExpanded = _expandedBreakdownKeys.contains(row.key);
+
+    Widget toggleBtn = InkWell(
+      onTap: () {
+        setState(() {
+          if (isExpanded) {
+            _expandedBreakdownKeys.remove(row.key);
+          } else {
+            _expandedBreakdownKeys.add(row.key);
+          }
+        });
+      },
+      borderRadius: BorderRadius.circular(4),
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE0F2F1),
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
+        ),
+        child: Icon(
+          isExpanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+          size: 16,
+          color: const Color(0xFF0F766E),
+        ),
+      ),
+    );
+
+    Widget runBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE0F2F1),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.timer_outlined, size: 11, color: Color(0xFF0F766E)),
+          const SizedBox(width: 3),
+          Text(
+            _formatDuration(row.totalDurationSeconds),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0F766E),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    Widget powerOnBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFF6FF),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.bolt_outlined, size: 11, color: Color(0xFF1D4ED8)),
+          const SizedBox(width: 3),
+          Text(
+            _formatDuration(row.totalPowerOnSeconds),
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF1D4ED8),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    Widget powerOffBadge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.power_off_outlined,
+              size: 11, color: Color(0xFFDC2626)),
+          const SizedBox(width: 3),
+          Text(
+            row.totalPowerOffSeconds > 0
+                ? _formatDuration(row.totalPowerOffSeconds)
+                : "0h 0m",
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFFDC2626),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 600;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (isNarrow) ...[
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8F5E9),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                            color: const Color(0xFFC8E6C9), width: 1),
+                      ),
+                      child: Text(
+                        row.channelName,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF2E7D32),
+                        ),
+                      ),
+                    ),
+                    if (row.channelCategory.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          "(${row.channelCategory})",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF64748B),
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ] else ...[
+                      const Spacer(),
+                    ],
+                    toggleBtn,
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    runBadge,
+                    powerOnBadge,
+                    powerOffBadge,
+                  ],
+                ),
+              ] else ...[
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFE8F5E9),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                  color: const Color(0xFFC8E6C9), width: 1),
+                            ),
+                            child: Text(
+                              row.channelName,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2E7D32),
+                              ),
+                            ),
+                          ),
+                          if (row.channelCategory.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                "(${row.channelCategory})",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        runBadge,
+                        const SizedBox(width: 6),
+                        powerOnBadge,
+                        const SizedBox(width: 6),
+                        powerOffBadge,
+                        const SizedBox(width: 6),
+                        toggleBtn,
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+              if (isExpanded) ...[
+                const SizedBox(height: 10),
+                Container(
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAFC),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: const Color(0xFFE2E8F0)),
+                  ),
+                  child: Column(
+                    children: [
+                      // Header
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFF1F5F9),
+                          borderRadius:
+                              BorderRadius.vertical(top: Radius.circular(5)),
+                          border: Border(
+                            bottom:
+                                BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                          ),
+                        ),
+                        child: const Row(
+                          children: [
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                "Date",
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                "Runtime",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF0F766E),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                "Total Power On",
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFF1D4ED8),
+                                ),
+                              ),
+                            ),
+                            Expanded(
+                              flex: 3,
+                              child: Text(
+                                "Total Power Off",
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFDC2626),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      // Date Rows
+                      for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                        Builder(builder: (context) {
+                          DateTime d = _dateColumns[dIdx];
+                          String dKey = DateFormat('yyyy-MM-dd').format(d);
+                          CumulativeDayData? dayData = row.dayEntries[dKey];
+
+                          bool hasRun = dayData != null && dayData.hasRun;
+                          int runSec = dayData?.durationSeconds ?? 0;
+                          int powerOnSec = dayData?.powerOnSeconds ?? 0;
+                          int powerOffSec = dayData?.powerOffSeconds ?? 0;
+                          bool hasActivity =
+                              runSec > 0 || powerOnSec > 0 || powerOffSec > 0;
+
+                          String runStr = runSec > 0
+                              ? SequenceDayData._formatSecondsToHMS(runSec)
+                              : (hasActivity || hasRun ? "00:00:00" : "-");
+                          String powerOnStr = powerOnSec > 0
+                              ? SequenceDayData._formatSecondsToHMS(powerOnSec)
+                              : (hasActivity || hasRun ? "00:00:00" : "-");
+                          String powerOffStr = powerOffSec > 0
+                              ? SequenceDayData._formatSecondsToHMS(
+                                  powerOffOffSec(powerOffSec))
+                              : (hasActivity || hasRun ? "00:00:00" : "-");
+
+                          Color rowBg = dIdx % 2 == 0
+                              ? Colors.white
+                              : const Color(0xFFF8FAFC);
+
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: rowBg,
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: dIdx == _dateColumns.length - 1
+                                      ? Colors.transparent
+                                      : const Color(0xFFE2E8F0),
+                                  width: 0.5,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    DateFormat('dd/MM/yyyy (EEE)').format(d),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFF334155),
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    runStr,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: runSec > 0
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: runSec > 0
+                                          ? const Color(0xFF0F766E)
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    powerOnStr,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: powerOnSec > 0
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: powerOnSec > 0
+                                          ? const Color(0xFF1D4ED8)
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                    powerOffStr,
+                                    textAlign: TextAlign.right,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: powerOffSec > 0
+                                          ? FontWeight.bold
+                                          : FontWeight.normal,
+                                      color: powerOffSec > 0
+                                          ? const Color(0xFFDC2626)
+                                          : const Color(0xFF94A3B8),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  static int powerOffOffSec(int s) => s;
+
+  Widget _buildPumpSfChart(
+    List<CumulativeRowData> rows, {
+    String? overrideMetric,
+    ScrollController? overrideScrollController,
+  }) {
+    List<_PumpChartPoint> dataPoints = [];
+
+    for (var d in _dateColumns) {
+      String dKey = DateFormat('yyyy-MM-dd').format(d);
+      String label = "${d.day}/${DateFormat('MMM').format(d).toLowerCase()}";
+      int sumRunSec = 0;
+      int sumPowerOnSec = 0;
+      int sumPowerOffSec = 0;
+
+      if (rows.length == 1) {
+        final r = rows.first;
+        if (r.dayEntries.containsKey(dKey)) {
+          final entry = r.dayEntries[dKey]!;
+          sumRunSec = entry.durationSeconds;
+          sumPowerOnSec = entry.powerOnSeconds;
+          sumPowerOffSec = entry.powerOffSeconds;
+        }
+      } else {
+        for (var r in rows) {
+          if (r.dayEntries.containsKey(dKey)) {
+            final entry = r.dayEntries[dKey]!;
+            sumRunSec += entry.durationSeconds;
+            sumPowerOnSec += entry.powerOnSeconds;
+            sumPowerOffSec += entry.powerOffSeconds;
+          }
+        }
+      }
+
+      double runMinutes = sumRunSec / 60.0;
+      double powerOnMinutes = sumPowerOnSec / 60.0;
+      double powerOffMinutes = sumPowerOffSec / 60.0;
+
+      dataPoints.add(_PumpChartPoint(
+        xLabel: label,
+        runTimeMinutes: runMinutes,
+        runTimeFormatted: SequenceDayData._formatSecondsToHMS(sumRunSec),
+        powerOnMinutes: powerOnMinutes,
+        powerOnFormatted: SequenceDayData._formatSecondsToHMS(sumPowerOnSec),
+        powerOffMinutes: powerOffMinutes,
+        powerOffFormatted: SequenceDayData._formatSecondsToHMS(sumPowerOffSec),
+      ));
+    }
+
+    final String metric = overrideMetric ?? _selectedPumpGraphMetric;
+    final ScrollController scrollController =
+        overrideScrollController ?? _pumpGraphScrollController;
+
+    double rawMax = 0;
+    for (var p in dataPoints) {
+      if (metric == 'Runtime') {
+        if (p.runTimeMinutes > rawMax) rawMax = p.runTimeMinutes;
+      } else if (metric == 'Total Power On') {
+        if (p.powerOnMinutes > rawMax) rawMax = p.powerOnMinutes;
+      } else if (metric == 'Total Power Off') {
+        if (p.powerOffMinutes > rawMax) rawMax = p.powerOffMinutes;
+      } else {
+        double m = math.max(
+            p.runTimeMinutes, math.max(p.powerOnMinutes, p.powerOffMinutes));
+        if (m > rawMax) rawMax = m;
+      }
+    }
+    if (rawMax <= 0) rawMax = 10;
+    double targetMax = rawMax * 1.15;
+    double magnitude =
+        math.pow(10, (math.log(targetMax) / math.ln10).floor()).toDouble();
+    if (magnitude <= 0) magnitude = 1;
+    double fraction = targetMax / magnitude;
+    double niceStep;
+    if (fraction <= 1.2) {
+      niceStep = 0.2 * magnitude;
+    } else if (fraction <= 2.5) {
+      niceStep = 0.5 * magnitude;
+    } else if (fraction <= 5.0) {
+      niceStep = 1.0 * magnitude;
+    } else {
+      niceStep = 2.0 * magnitude;
+    }
+    double maxY = (targetMax / niceStep).ceil() * niceStep;
+    double intervalY = niceStep;
+
+    String yAxisTitle = "Time (mins)";
+    Color yAxisColor = const Color(0xFF00695C);
+    if (metric == 'Runtime') {
+      yAxisTitle = "Runtime (mins)";
+      yAxisColor = const Color(0xFF0D9488);
+    } else if (metric == 'Total Power On') {
+      yAxisTitle = "Total Power On (mins)";
+      yAxisColor = const Color(0xFF1D4ED8);
+    } else if (metric == 'Total Power Off') {
+      yAxisTitle = "Total Power Off (mins)";
+      yAxisColor = const Color(0xFFDC2626);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Legend
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (metric == 'All' || metric == 'Runtime') ...[
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0D9488),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                "Runtime (mins)",
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+            ],
+            if (metric == 'All') const SizedBox(width: 16),
+            if (metric == 'All' || metric == 'Total Power On') ...[
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1D4ED8),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                "Total Power On (mins)",
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+            ],
+            if (metric == 'All') const SizedBox(width: 16),
+            if (metric == 'All' || metric == 'Total Power Off') ...[
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFDC2626),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Text(
+                "Total Power Off (mins)",
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF334155),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 6),
+
+        // Static Left Y-Axis + Scrollable Right Plot Area
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const double yAxisWidth = 56.0;
+              final double availablePlotWidth =
+                  math.max(0, constraints.maxWidth - yAxisWidth);
+              const double minWidthPerDate = 45.0;
+              final double calculatedPlotWidth =
+                  dataPoints.length * minWidthPerDate;
+              final double plotWidth =
+                  math.max(availablePlotWidth, calculatedPlotWidth);
+
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // STATIC LEFT Y-AXIS
+                  SizedBox(
+                    width: yAxisWidth,
+                    child: SfCartesianChart(
+                      margin: const EdgeInsets.only(bottom: 22),
+                      plotAreaBorderWidth: 0,
+                      primaryYAxis: NumericAxis(
+                        minimum: 0,
+                        maximum: maxY,
+                        interval: intervalY,
+                        title: AxisTitle(
+                          text: yAxisTitle,
+                          textStyle: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: yAxisColor,
+                          ),
+                        ),
+                        axisLine: const AxisLine(color: Color(0xFFCBD5E1)),
+                        majorTickLines: const MajorTickLines(
+                            size: 4, color: Color(0xFFCBD5E1)),
+                        majorGridLines: const MajorGridLines(width: 0),
+                        labelStyle: const TextStyle(
+                            fontSize: 10, color: Color(0xFF64748B)),
+                      ),
+                      primaryXAxis: CategoryAxis(
+                        isVisible: true,
+                        labelRotation: dataPoints.length > 7 ? -45 : 0,
+                        labelStyle: const TextStyle(
+                            fontSize: 10.5, color: Colors.transparent),
+                        axisLine: const AxisLine(width: 0),
+                        majorTickLines: const MajorTickLines(size: 0),
+                        majorGridLines: const MajorGridLines(width: 0),
+                      ),
+                      series: <CartesianSeries<_PumpChartPoint, String>>[
+                        ColumnSeries<_PumpChartPoint, String>(
+                          dataSource:
+                              dataPoints.isNotEmpty ? [dataPoints.first] : [],
+                          xValueMapper: (_PumpChartPoint p, _) => p.xLabel,
+                          yValueMapper: (_PumpChartPoint p, _) => 0,
+                          color: Colors.transparent,
+                          width: 0,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // SCROLLABLE RIGHT PLOT AREA & X-AXIS
+                  Expanded(
+                    child: ScrollConfiguration(
+                      behavior: ScrollConfiguration.of(context).copyWith(
+                        dragDevices: {
+                          PointerDeviceKind.touch,
+                          PointerDeviceKind.mouse,
+                          PointerDeviceKind.trackpad,
+                          PointerDeviceKind.stylus,
+                        },
+                      ),
+                      child: RawScrollbar(
+                        controller: scrollController,
+                        thumbVisibility: true,
+                        trackVisibility: true,
+                        thickness: 6.0,
+                        radius: const Radius.circular(3),
+                        thumbColor: const Color(0xFF00695C),
+                        trackColor: const Color(0xFFE2E8F0),
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: SingleChildScrollView(
+                          controller: scrollController,
+                          scrollDirection: Axis.horizontal,
+                          physics: const ClampingScrollPhysics(),
+                          child: SizedBox(
+                            width: plotWidth,
+                            child: SfCartesianChart(
+                              margin: const EdgeInsets.only(bottom: 22),
+                              plotAreaBorderWidth: 0,
+                              tooltipBehavior: TooltipBehavior(
+                                enable: true,
+                                shared: true,
+                                builder: (dynamic data,
+                                    dynamic point,
+                                    dynamic series,
+                                    int pointIndex,
+                                    int seriesIndex) {
+                                  if (pointIndex < 0 ||
+                                      pointIndex >= dataPoints.length) {
+                                    return const SizedBox();
+                                  }
+                                  final p = dataPoints[pointIndex];
+                                  return Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF1E293B),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          p.xLabel,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        if (metric == 'All' ||
+                                            metric == 'Runtime')
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.timer_outlined,
+                                                  size: 12,
+                                                  color: Color(0xFF2DD4BF)),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                "Runtime: ${p.runTimeFormatted}",
+                                                style: const TextStyle(
+                                                  color: Color(0xFF2DD4BF),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        if (metric == 'All' ||
+                                            metric == 'Total Power On') ...[
+                                          if (metric == 'All')
+                                            const SizedBox(height: 3),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(Icons.bolt_outlined,
+                                                  size: 12,
+                                                  color: Color(0xFF60A5FA)),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                "Total Power On: ${p.powerOnFormatted}",
+                                                style: const TextStyle(
+                                                  color: Color(0xFF60A5FA),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                        if (metric == 'All' ||
+                                            metric == 'Total Power Off') ...[
+                                          if (metric == 'All')
+                                            const SizedBox(height: 3),
+                                          Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              const Icon(
+                                                  Icons.power_off_outlined,
+                                                  size: 12,
+                                                  color: Color(0xFFF87171)),
+                                              const SizedBox(width: 4),
+                                              Text(
+                                                "Total Power Off: ${p.powerOffFormatted}",
+                                                style: const TextStyle(
+                                                  color: Color(0xFFF87171),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  );
+                                },
+                              ),
+                              primaryXAxis: CategoryAxis(
+                                labelRotation: dataPoints.length > 7 ? -45 : 0,
+                                labelStyle: const TextStyle(
+                                  fontSize: 10.5,
+                                  color: Color(0xFF64748B),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                majorGridLines: const MajorGridLines(width: 0),
+                                axisLine:
+                                    const AxisLine(color: Color(0xFFCBD5E1)),
+                              ),
+                              primaryYAxis: NumericAxis(
+                                minimum: 0,
+                                maximum: maxY,
+                                interval: intervalY,
+                                isVisible: true,
+                                labelsExtent: 0,
+                                labelStyle: const TextStyle(
+                                    fontSize: 0, color: Colors.transparent),
+                                title: const AxisTitle(text: ''),
+                                axisLine: const AxisLine(
+                                    color: Color(0xFFCBD5E1), width: 1),
+                                majorTickLines: const MajorTickLines(size: 0),
+                                majorGridLines: const MajorGridLines(
+                                  color: Color(0xFFF1F5F9),
+                                  width: 1,
+                                ),
+                              ),
+                              series: _buildPumpChartSeries(dataPoints, metric),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<CartesianSeries<_PumpChartPoint, String>> _buildPumpChartSeries(
+    List<_PumpChartPoint> dataPoints,
+    String metric,
+  ) {
+    List<CartesianSeries<_PumpChartPoint, String>> seriesList = [];
+
+    if (metric == 'All' || metric == 'Runtime') {
+      seriesList.add(
+        ColumnSeries<_PumpChartPoint, String>(
+          name: 'Runtime (mins)',
+          dataSource: dataPoints,
+          xValueMapper: (_PumpChartPoint p, _) => p.xLabel,
+          yValueMapper: (_PumpChartPoint p, _) => p.runTimeMinutes,
+          color: const Color(0xFF0D9488),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
+          spacing: 0.1,
+        ),
+      );
+    }
+
+    if (metric == 'All' || metric == 'Total Power On') {
+      seriesList.add(
+        ColumnSeries<_PumpChartPoint, String>(
+          name: 'Total Power On (mins)',
+          dataSource: dataPoints,
+          xValueMapper: (_PumpChartPoint p, _) => p.xLabel,
+          yValueMapper: (_PumpChartPoint p, _) => p.powerOnMinutes,
+          color: const Color(0xFF1D4ED8),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
+          spacing: 0.1,
+        ),
+      );
+    }
+
+    if (metric == 'All' || metric == 'Total Power Off') {
+      seriesList.add(
+        ColumnSeries<_PumpChartPoint, String>(
+          name: 'Total Power Off (mins)',
+          dataSource: dataPoints,
+          xValueMapper: (_PumpChartPoint p, _) => p.xLabel,
+          yValueMapper: (_PumpChartPoint p, _) => p.powerOffMinutes,
+          color: const Color(0xFFDC2626),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
+          spacing: 0.1,
+        ),
+      );
+    }
+
+    return seriesList;
+  }
+
+  Widget _buildPinnedLeftPumpRow(
+    CumulativeRowData row,
+    int rowIndex,
+    double colWidth,
+  ) {
+    Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+    const Color pillBg = Color(0xFFE8F5E9);
+    const Color pillBorder = Color(0xFFC8E6C9);
+    const Color pillText = Color(0xFF2E7D32);
+
+    return Container(
+      width: colWidth,
+      height: 72,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+      decoration: BoxDecoration(
+        color: rowBg,
+        border: const Border(
+          right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  row.channelCategory,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize:
+                        MediaQuery.of(context).size.width < 650 ? 11.0 : 12.0,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF1E293B),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: pillBg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: pillBorder, width: 1),
+                  ),
+                  child: Text(
+                    row.channelName,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize:
+                          MediaQuery.of(context).size.width < 650 ? 10.5 : 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: pillText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => _showIndividualPumpGraphDialog(context, row),
+              borderRadius: BorderRadius.circular(4),
+              child: Tooltip(
+                message:
+                    "Open ${row.channelCategory} - ${row.channelName} Graph",
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  margin: const EdgeInsets.only(right: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2F1),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: const Color(0xFF80CBC4),
+                      width: 1,
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.bar_chart_rounded,
+                    size: 16,
+                    color: Color(0xFF00695C),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDatePumpBlock(
+    CumulativeRowData row,
+    DateTime date,
+    double colDateWidth,
+  ) {
+    String dKey = DateFormat('yyyy-MM-dd').format(date);
+    CumulativeDayData? dayData = row.dayEntries[dKey];
+
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double fontSize = screenWidth < 650 ? 12.0 : 13.0;
+
+    final bool hasRecord = dayData != null && dayData.hasRun;
+    final int runSec = dayData?.durationSeconds ?? 0;
+    final int powerOnSec = dayData?.powerOnSeconds ?? 0;
+    final int powerOffSec = dayData?.powerOffSeconds ?? 0;
+    final bool hasActivity = runSec > 0 || powerOnSec > 0 || powerOffSec > 0;
+
+    final String runStr = runSec > 0
+        ? "${SequenceDayData._formatSecondsToHMS(runSec)} /"
+        : (hasActivity ? "00:00:00 /" : (hasRecord ? "00:00:00 /" : "- /"));
+    final String powerOnStr = powerOnSec > 0
+        ? "${SequenceDayData._formatSecondsToHMS(powerOnSec)} /"
+        : (hasActivity ? "00:00:00 /" : (hasRecord ? "00:00:00 /" : "- /"));
+    final String powerOffStr = powerOffSec > 0
+        ? SequenceDayData._formatSecondsToHMS(powerOffSec)
+        : (hasActivity ? "00:00:00" : (hasRecord ? "00:00:00" : "-"));
+
+    return Container(
+      width: colDateWidth,
+      height: 72,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: const BoxDecoration(
+        border: Border(right: BorderSide(color: Color(0xFFE2E8F0), width: 1)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 1. Runtime
+            Text(
+              runStr,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.15,
+                fontWeight: runSec > 0 ? FontWeight.bold : FontWeight.w500,
+                color: runSec > 0
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFF94A3B8),
+              ),
+            ),
+            const SizedBox(height: 1),
+            // 2. Total Power
+            Text(
+              powerOnStr,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.15,
+                fontWeight: powerOnSec > 0 ? FontWeight.bold : FontWeight.w500,
+                color: powerOnSec > 0
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFF94A3B8),
+              ),
+            ),
+            const SizedBox(height: 1),
+            // 3. Total Power Off Time
+            Text(
+              powerOffStr,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize,
+                height: 1.15,
+                fontWeight: powerOffSec > 0 ? FontWeight.bold : FontWeight.w500,
+                color: powerOffSec > 0
+                    ? const Color(0xFF0F172A)
+                    : const Color(0xFF94A3B8),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPinnedPumpTotalRow(
+    CumulativeRowData row,
+    int rowIndex,
+    double colTotalWidth, {
+    bool isPinned = false,
+  }) {
+    Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double fontSize = screenWidth < 650 ? 12.0 : 13.0;
+
+    final bool hasRun = row.totalDurationSeconds > 0;
+    final bool hasPowerOn = row.totalPowerOnSeconds > 0;
+    final bool hasPowerOff = row.totalPowerOffSeconds > 0;
+
+    final String runStr =
+        hasRun ? "${_formatDuration(row.totalDurationSeconds)} /" : "- /";
+    final String powerOnStr =
+        hasPowerOn ? "${_formatDuration(row.totalPowerOnSeconds)} /" : "- /";
+    final String powerOffStr =
+        hasPowerOff ? _formatDuration(row.totalPowerOffSeconds) : "-";
+
+    return Container(
+      width: colTotalWidth,
+      height: 72,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(
+        color: rowBg,
+        border: const Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => _showIndividualPumpGraphDialog(context, row),
+          borderRadius: BorderRadius.circular(4),
+          child: Tooltip(
+            message: "Tap to view ${row.channelName} graph",
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.center,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    runStr,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      height: 1.15,
+                      fontWeight: hasRun ? FontWeight.bold : FontWeight.w500,
+                      color: hasRun
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF94A3B8),
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    powerOnStr,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      height: 1.15,
+                      fontWeight:
+                          hasPowerOn ? FontWeight.bold : FontWeight.w500,
+                      color: hasPowerOn
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF94A3B8),
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    powerOffStr,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: fontSize,
+                      height: 1.15,
+                      fontWeight:
+                          hasPowerOff ? FontWeight.bold : FontWeight.w500,
+                      color: hasPowerOff
+                          ? const Color(0xFF0F172A)
+                          : const Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDailyPumpFooterTotalRow(
+    Map<String, int> dailyRunTotals,
+    Map<String, int> dailyPowerOnTotals,
+    Map<String, int> dailyPowerOffTotals,
+    double colDateWidth,
+  ) {
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double fontSize = screenWidth < 650 ? 12.0 : 13.0;
+
+    return Container(
+      height: 72,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF0FDF4),
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        children: [
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+            Builder(builder: (context) {
+              String dKey = DateFormat('yyyy-MM-dd').format(_dateColumns[dIdx]);
+              int runSec = dailyRunTotals[dKey] ?? 0;
+              int powerOnSec = dailyPowerOnTotals[dKey] ?? 0;
+              int powerOffSec = dailyPowerOffTotals[dKey] ?? 0;
+
+              bool hasActivity =
+                  runSec > 0 || powerOnSec > 0 || powerOffSec > 0;
+              String runStr = runSec > 0
+                  ? "${_formatDuration(runSec)} /"
+                  : (hasActivity ? "0h 0m /" : "- /");
+              String powerOnStr = powerOnSec > 0
+                  ? "${_formatDuration(powerOnSec)} /"
+                  : (hasActivity ? "0h 0m /" : "- /");
+              String powerOffStr = powerOffSec > 0
+                  ? _formatDuration(powerOffSec)
+                  : (hasActivity ? "0h 0m" : "-");
+
+              return Container(
+                width: colDateWidth,
+                height: 72,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                  ),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        runStr,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          height: 1.15,
+                          fontWeight:
+                              runSec > 0 ? FontWeight.bold : FontWeight.w500,
+                          color: runSec > 0
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        powerOnStr,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          height: 1.15,
+                          fontWeight: powerOnSec > 0
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: powerOnSec > 0
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        powerOffStr,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          height: 1.15,
+                          fontWeight: powerOffSec > 0
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: powerOffSec > 0
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobilePumpDataRow(
+    CumulativeRowData row,
+    int rowIndex,
+    double colSeqWidth,
+    double colDateWidth,
+    double colTotalWidth,
+  ) {
+    Color rowBg = rowIndex % 2 == 0 ? Colors.white : const Color(0xFFF8FAFC);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: rowBg,
+        border: const Border(
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildPinnedLeftPumpRow(row, rowIndex, colSeqWidth),
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+            _buildDatePumpBlock(
+              row,
+              _dateColumns[dIdx],
+              colDateWidth,
+            ),
+          _buildPinnedPumpTotalRow(
+            row,
+            rowIndex,
+            colTotalWidth,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobilePumpFooterTotalRow(
+    Map<String, int> dailyRunTotals,
+    Map<String, int> dailyPowerOnTotals,
+    Map<String, int> dailyPowerOffTotals,
+    int grandTotalRunSec,
+    int grandTotalPowerOnSec,
+    int grandTotalPowerOffSec,
+    double colSeqWidth,
+    double colDateWidth,
+    double colTotalWidth,
+  ) {
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final double fontSize = screenWidth < 650 ? 12.0 : 13.0;
+
+    return Container(
+      height: 72,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF0FDF4),
+        border: Border(
+          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+          bottom: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: colSeqWidth,
+            height: 72,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              border: Border(
+                right: BorderSide(color: Color(0xFFCBD5E1), width: 1),
+              ),
+            ),
+            child: const Text(
+              "Total",
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF166534),
+              ),
+            ),
+          ),
+          for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+            Builder(builder: (context) {
+              String dKey = DateFormat('yyyy-MM-dd').format(_dateColumns[dIdx]);
+              int runSec = dailyRunTotals[dKey] ?? 0;
+              int powerOnSec = dailyPowerOnTotals[dKey] ?? 0;
+              int powerOffSec = dailyPowerOffTotals[dKey] ?? 0;
+
+              bool hasActivity =
+                  runSec > 0 || powerOnSec > 0 || powerOffSec > 0;
+              String runStr = runSec > 0
+                  ? "${_formatDuration(runSec)} /"
+                  : (hasActivity ? "0h 0m /" : "- /");
+              String powerOnStr = powerOnSec > 0
+                  ? "${_formatDuration(powerOnSec)} /"
+                  : (hasActivity ? "0h 0m /" : "- /");
+              String powerOffStr = powerOffSec > 0
+                  ? _formatDuration(powerOffSec)
+                  : (hasActivity ? "0h 0m" : "-");
+
+              return Container(
+                width: colDateWidth,
+                height: 72,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: const BoxDecoration(
+                  border: Border(
+                    right: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                  ),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.center,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        runStr,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          height: 1.15,
+                          fontWeight:
+                              runSec > 0 ? FontWeight.bold : FontWeight.w500,
+                          color: runSec > 0
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        powerOnStr,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          height: 1.15,
+                          fontWeight: powerOnSec > 0
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: powerOnSec > 0
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        powerOffStr,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: fontSize,
+                          height: 1.15,
+                          fontWeight: powerOffSec > 0
+                              ? FontWeight.bold
+                              : FontWeight.w500,
+                          color: powerOffSec > 0
+                              ? const Color(0xFF0F172A)
+                              : const Color(0xFF94A3B8),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          Container(
+            width: colTotalWidth,
+            height: 72,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: const BoxDecoration(
+              color: Color(0xFFDCFCE7),
+            ),
+            child: Builder(builder: (context) {
+              bool hasGrandActivity = grandTotalRunSec > 0 ||
+                  grandTotalPowerOnSec > 0 ||
+                  grandTotalPowerOffSec > 0;
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      grandTotalRunSec > 0
+                          ? "${_formatDuration(grandTotalRunSec)} /"
+                          : (hasGrandActivity ? "0h 0m /" : "- /"),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        height: 1.15,
+                        fontWeight: grandTotalRunSec > 0
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        color: grandTotalRunSec > 0
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFF94A3B8),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      grandTotalPowerOnSec > 0
+                          ? "${_formatDuration(grandTotalPowerOnSec)} /"
+                          : (hasGrandActivity ? "0h 0m /" : "- /"),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        height: 1.15,
+                        fontWeight: grandTotalPowerOnSec > 0
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        color: grandTotalPowerOnSec > 0
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFF94A3B8),
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      grandTotalPowerOffSec > 0
+                          ? _formatDuration(grandTotalPowerOffSec)
+                          : (hasGrandActivity ? "0h 0m" : "-"),
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: fontSize,
+                        height: 1.15,
+                        fontWeight: grandTotalPowerOffSec > 0
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        color: grandTotalPowerOffSec > 0
+                            ? const Color(0xFF0F172A)
+                            : const Color(0xFF94A3B8),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobilePumpMatrixTable(
+    BuildContext context,
+    List<CumulativeRowData> rows,
+    Map<String, int> dailyRunTotals,
+    Map<String, int> dailyPowerOnTotals,
+    Map<String, int> dailyPowerOffTotals,
+    int grandTotalRunSec,
+    int grandTotalPowerOnSec,
+    int grandTotalPowerOffSec,
+  ) {
+    const double colSeqWidth = 140;
+    const double colDateWidth = 145;
+    const double colTotalWidth = 145;
+    final double totalTableWidth =
+        colSeqWidth + (_dateColumns.length * colDateWidth) + colTotalWidth;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: const Color(0xFFCBD5E1)),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(
+          dragDevices: {
+            PointerDeviceKind.touch,
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.trackpad,
+            PointerDeviceKind.stylus,
+          },
+        ),
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const ClampingScrollPhysics(),
+          child: SizedBox(
+            width: totalTableWidth,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.vertical,
+              physics: const ClampingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 1. TOP HEADER ROW
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: colSeqWidth,
+                        height: 38,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00695C),
+                          border: Border(
+                            bottom:
+                                BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          ),
+                        ),
+                        child: const Text(
+                          "Pump Details",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                        Container(
+                          width: colDateWidth,
+                          height: 38,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE2E8F0),
+                            border: Border(
+                              right: BorderSide(
+                                  color: Color(0xFFCBD5E1), width: 1),
+                              bottom: BorderSide(
+                                  color: Color(0xFFCBD5E1), width: 1),
+                            ),
+                          ),
+                          child: Text(
+                            DateFormat('dd/MM/yyyy (E)')
+                                .format(_dateColumns[dIdx]),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF1E293B),
+                            ),
+                          ),
+                        ),
+                      Container(
+                        width: colTotalWidth,
+                        height: 38,
+                        alignment: Alignment.center,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF00695C),
+                          border: Border(
+                            bottom:
+                                BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                          ),
+                        ),
+                        child: const Text(
+                          "Total",
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // 2. SUB-HEADER ROW
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildSubHeaderCell("Pump", colSeqWidth, height: 52),
+                      for (int dIdx = 0; dIdx < _dateColumns.length; dIdx++)
+                        _buildSubHeaderCell(
+                            "Runtime /\nTotal Power On /\nTotal Power Off Time",
+                            colDateWidth,
+                            height: 52),
+                      _buildSubHeaderCell(
+                          "Runtime /\nTotal Power On/\nTotal Power Off Time",
+                          colTotalWidth,
+                          isTotalCol: true,
+                          height: 52),
+                    ],
+                  ),
+
+                  // 3. DATA ROWS
+                  for (int rIdx = 0; rIdx < rows.length; rIdx++)
+                    _buildMobilePumpDataRow(
+                      rows[rIdx],
+                      rIdx,
+                      colSeqWidth,
+                      colDateWidth,
+                      colTotalWidth,
+                    ),
+
+                  // 4. FOOTER TOTAL ROW
+                  _buildMobilePumpFooterTotalRow(
+                    dailyRunTotals,
+                    dailyPowerOnTotals,
+                    dailyPowerOffTotals,
+                    grandTotalRunSec,
+                    grandTotalPowerOnSec,
+                    grandTotalPowerOffSec,
+                    colSeqWidth,
+                    colDateWidth,
+                    colTotalWidth,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPumpLogMatrixTable(BuildContext context) {
+    if (_isLoading || _isPumpLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(40.0),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    var rows = _getFilteredPumpRows();
+
+    if (_dateColumns.isEmpty || rows.isEmpty) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(40.0),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Center(
+          child: Text(
+            "No data",
+            style: TextStyle(
+              color: Color(0xFF64748B),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
+
+    // Calculate daily totals for Run time, Total Power, and Total Power Off Time
+    Map<String, int> dailyRunTotals = {};
+    Map<String, int> dailyPowerOnTotals = {};
+    Map<String, int> dailyPowerOffTotals = {};
+    int grandTotalRunSec = 0;
+    int grandTotalPowerOnSec = 0;
+    int grandTotalPowerOffSec = 0;
+
+    for (var d in _dateColumns) {
+      String dKey = DateFormat('yyyy-MM-dd').format(d);
+      int dayRunSum = 0;
+      int dayPowerOnSum = 0;
+      int dayPowerOffSum = 0;
+
+      for (var r in rows) {
+        if (r.dayEntries.containsKey(dKey)) {
+          final entry = r.dayEntries[dKey]!;
+          dayRunSum += entry.durationSeconds;
+          dayPowerOnSum += entry.powerOnSeconds;
+          dayPowerOffSum += entry.powerOffSeconds;
+        }
+      }
+
+      dailyRunTotals[dKey] = dayRunSum;
+      dailyPowerOnTotals[dKey] = dayPowerOnSum;
+      dailyPowerOffTotals[dKey] = dayPowerOffSum;
+    }
+
+    for (var r in rows) {
+      grandTotalRunSec += r.totalDurationSeconds;
+      grandTotalPowerOnSec += r.totalPowerOnSeconds;
+      grandTotalPowerOffSec += r.totalPowerOffSeconds;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double availableWidth = constraints.maxWidth;
+        final bool isMobile = availableWidth < 650;
+
+        if (isMobile) {
+          return _buildMobilePumpMatrixTable(
+            context,
+            rows,
+            dailyRunTotals,
+            dailyPowerOnTotals,
+            dailyPowerOffTotals,
+            grandTotalRunSec,
+            grandTotalPowerOnSec,
+            grandTotalPowerOffSec,
+          );
+        }
+
+        // Base Column Widths
+        const double baseSeqWidth = 160;
+        const double baseDateColWidth = 160;
+        const double baseTotalWidth = 160;
+
+        final double naturalTableWidth = baseSeqWidth +
+            (_dateColumns.length * baseDateColWidth) +
+            baseTotalWidth;
+
+        final double scale =
+            (availableWidth > naturalTableWidth && naturalTableWidth > 0)
+                ? (availableWidth / naturalTableWidth)
+                : 1.0;
+
+        final double colSeqWidth = baseSeqWidth * scale;
+        final double colDateWidth = baseDateColWidth * scale;
+        final double colTotalWidth = baseTotalWidth * scale;
+        final double dateAreaWidth = colDateWidth * _dateColumns.length;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            border: Border.all(color: const Color(0xFFCBD5E1)),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black12,
+                blurRadius: 2,
+                offset: Offset(0, 1),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              // 1. PINNED LEFT PUMP COLUMN
+              Container(
+                width: colSeqWidth,
+                height: constraints.maxHeight,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    right: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x1A000000),
+                      blurRadius: 4,
+                      offset: Offset(2, 0),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: colSeqWidth,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00695C),
+                        border: Border(
+                          bottom:
+                              BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                        ),
+                      ),
+                      child: const Text(
+                        "Pump Details",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    _buildSubHeaderCell("Pump", colSeqWidth, height: 52),
+                    Expanded(
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context).copyWith(
+                          dragDevices: {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.trackpad,
+                            PointerDeviceKind.stylus,
+                          },
+                        ),
+                        child: SingleChildScrollView(
+                          controller: _pinnedLeftVerticalController,
+                          scrollDirection: Axis.vertical,
+                          physics: const ClampingScrollPhysics(),
+                          child: Column(
+                            children: [
+                              for (int rIdx = 0; rIdx < rows.length; rIdx++)
+                                _buildPinnedLeftPumpRow(
+                                  rows[rIdx],
+                                  rIdx,
+                                  colSeqWidth,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: colSeqWidth,
+                      height: 72,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFF0FDF4),
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          bottom:
+                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                        ),
+                      ),
+                      child: const Text(
+                        "Total",
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF166534),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 15),
+                  ],
+                ),
+              ),
+
+              // 2. DATE COLUMNS AREA
+              Expanded(
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: {
+                      PointerDeviceKind.touch,
+                      PointerDeviceKind.mouse,
+                      PointerDeviceKind.trackpad,
+                      PointerDeviceKind.stylus,
+                    },
+                  ),
+                  child: RawScrollbar(
+                    controller: _horizontalScrollController,
+                    thumbVisibility: true,
+                    trackVisibility: true,
+                    thickness: 8.0,
+                    radius: const Radius.circular(4),
+                    thumbColor: const Color(0x9900695C),
+                    trackColor: const Color(0xFFE2E8F0),
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: SingleChildScrollView(
+                      controller: _horizontalScrollController,
+                      scrollDirection: Axis.horizontal,
+                      physics: const ClampingScrollPhysics(),
+                      child: SizedBox(
+                        width: dateAreaWidth,
+                        height: constraints.maxHeight,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                for (int dIdx = 0;
+                                    dIdx < _dateColumns.length;
+                                    dIdx++)
+                                  Container(
+                                    width: colDateWidth,
+                                    height: 38,
+                                    alignment: Alignment.center,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFE2E8F0),
+                                      border: Border(
+                                        right: BorderSide(
+                                            color: Color(0xFFCBD5E1), width: 1),
+                                        bottom: BorderSide(
+                                            color: Color(0xFFCBD5E1), width: 1),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      DateFormat('dd/MM/yyyy (E)')
+                                          .format(_dateColumns[dIdx]),
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF1E293B),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                for (int dIdx = 0;
+                                    dIdx < _dateColumns.length;
+                                    dIdx++)
+                                  _buildSubHeaderCell(
+                                      "Runtime /\nTotal Power On /\nTotal Power Off Time",
+                                      colDateWidth,
+                                      height: 52),
+                              ],
+                            ),
+                            Expanded(
+                              child: ScrollConfiguration(
+                                behavior:
+                                    ScrollConfiguration.of(context).copyWith(
+                                  dragDevices: {
+                                    PointerDeviceKind.touch,
+                                    PointerDeviceKind.mouse,
+                                    PointerDeviceKind.trackpad,
+                                    PointerDeviceKind.stylus,
+                                  },
+                                ),
+                                child: RawScrollbar(
+                                  controller: _verticalScrollController,
+                                  thumbVisibility: true,
+                                  trackVisibility: true,
+                                  thickness: 6.0,
+                                  radius: const Radius.circular(3),
+                                  thumbColor: const Color(0xFF94A3B8),
+                                  child: SingleChildScrollView(
+                                    controller: _verticalScrollController,
+                                    scrollDirection: Axis.vertical,
+                                    physics: const ClampingScrollPhysics(),
+                                    child: Column(
+                                      children: [
+                                        for (int rIdx = 0;
+                                            rIdx < rows.length;
+                                            rIdx++)
+                                          Container(
+                                            height: 72,
+                                            decoration: BoxDecoration(
+                                              color: rIdx % 2 == 0
+                                                  ? Colors.white
+                                                  : const Color(0xFFF8FAFC),
+                                              border: const Border(
+                                                bottom: BorderSide(
+                                                    color: Color(0xFFE2E8F0),
+                                                    width: 1),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                for (int dIdx = 0;
+                                                    dIdx < _dateColumns.length;
+                                                    dIdx++)
+                                                  _buildDatePumpBlock(
+                                                    rows[rIdx],
+                                                    _dateColumns[dIdx],
+                                                    colDateWidth,
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            _buildDailyPumpFooterTotalRow(
+                              dailyRunTotals,
+                              dailyPowerOnTotals,
+                              dailyPowerOffTotals,
+                              colDateWidth,
+                            ),
+                            const SizedBox(height: 15),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // 3. PINNED RIGHT TOTAL COLUMN
+              Container(
+                width: colTotalWidth,
+                height: constraints.maxHeight,
+                decoration: const BoxDecoration(
+                  color: Colors.white,
+                  border: Border(
+                    left: BorderSide(color: Color(0xFFCBD5E1), width: 1.5),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Color(0x1A000000),
+                      blurRadius: 4,
+                      offset: Offset(-2, 0),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF00695C),
+                        border: Border(
+                          bottom:
+                              BorderSide(color: Color(0xFFCBD5E1), width: 1),
+                        ),
+                      ),
+                      child: const Text(
+                        "Total",
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                    _buildSubHeaderCell(
+                        "Runtime /\nTotal Power On /\nTotal Power Off Time",
+                        colTotalWidth,
+                        isTotalCol: true,
+                        height: 52),
+                    Expanded(
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context).copyWith(
+                          dragDevices: {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.trackpad,
+                            PointerDeviceKind.stylus,
+                          },
+                        ),
+                        child: SingleChildScrollView(
+                          controller: _pinnedTotalVerticalController,
+                          scrollDirection: Axis.vertical,
+                          physics: const ClampingScrollPhysics(),
+                          child: Column(
+                            children: [
+                              for (int rIdx = 0; rIdx < rows.length; rIdx++)
+                                _buildPinnedPumpTotalRow(
+                                  rows[rIdx],
+                                  rIdx,
+                                  colTotalWidth,
+                                  isPinned: true,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: colTotalWidth,
+                      height: 72,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 2),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFDCFCE7),
+                        border: Border(
+                          top: BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                          bottom:
+                              BorderSide(color: Color(0xFFE2E8F0), width: 1),
+                        ),
+                      ),
+                      child: Builder(builder: (context) {
+                        bool hasGrandActivity = grandTotalRunSec > 0 ||
+                            grandTotalPowerOnSec > 0 ||
+                            grandTotalPowerOffSec > 0;
+                        return FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.center,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                grandTotalRunSec > 0
+                                    ? "${_formatDuration(grandTotalRunSec)} /"
+                                    : (hasGrandActivity ? "0h 0m /" : "- /"),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize:
+                                      MediaQuery.of(context).size.width < 1100
+                                          ? 12.5
+                                          : 13.0,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.bold,
+                                  color: grandTotalRunSec > 0
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFF94A3B8),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                grandTotalPowerOnSec > 0
+                                    ? "${_formatDuration(grandTotalPowerOnSec)} /"
+                                    : (hasGrandActivity ? "0h 0m /" : "- /"),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize:
+                                      MediaQuery.of(context).size.width < 1100
+                                          ? 12.5
+                                          : 13.0,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.bold,
+                                  color: grandTotalPowerOnSec > 0
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFF94A3B8),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                grandTotalPowerOffSec > 0
+                                    ? _formatDuration(grandTotalPowerOffSec)
+                                    : (hasGrandActivity ? "0h 0m" : "-"),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize:
+                                      MediaQuery.of(context).size.width < 1100
+                                          ? 12.5
+                                          : 13.0,
+                                  height: 1.15,
+                                  fontWeight: FontWeight.bold,
+                                  color: grandTotalPowerOffSec > 0
+                                      ? const Color(0xFF0F172A)
+                                      : const Color(0xFF94A3B8),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                    ),
+                    const SizedBox(height: 15),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ZoneChartPoint {
+  final String xLabel;
+  final double durationMinutes;
+  final String durationFormatted;
+  final double quantity;
+
+  _ZoneChartPoint({
+    required this.xLabel,
+    required this.durationMinutes,
+    required this.durationFormatted,
+    required this.quantity,
+  });
+}
+
+class _PumpChartPoint {
+  final String xLabel;
+  final double runTimeMinutes;
+  final String runTimeFormatted;
+  final double powerOnMinutes;
+  final String powerOnFormatted;
+  final double powerOffMinutes;
+  final String powerOffFormatted;
+
+  _PumpChartPoint({
+    required this.xLabel,
+    required this.runTimeMinutes,
+    required this.runTimeFormatted,
+    required this.powerOnMinutes,
+    required this.powerOnFormatted,
+    required this.powerOffMinutes,
+    required this.powerOffFormatted,
+  });
 }

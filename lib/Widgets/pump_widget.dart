@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:popover/popover.dart';
@@ -5,15 +6,16 @@ import 'package:provider/provider.dart';
 import 'package:tuple/tuple.dart';
 import '../flavors.dart';
 import '../models/customer/site_model.dart';
-import '../StateManagement/duration_notifier.dart';
 import '../StateManagement/mqtt_payload_provider.dart';
+import '../providers/user_provider.dart';
 import '../repository/repository.dart';
+import '../services/communication_service.dart';
 import '../services/http_service.dart';
-import '../services/mqtt_service.dart';
 import '../utils/constants.dart';
 import '../utils/enums.dart';
 import '../utils/formatters.dart';
 import '../utils/snack_bar.dart';
+import '../views/customer/widgets/line_icons.dart';
 
 class PumpWidget extends StatelessWidget {
   final PumpModel pump;
@@ -31,8 +33,8 @@ class PumpWidget extends StatelessWidget {
   final ValueNotifier<int> popoverUpdateNotifier = ValueNotifier<int>(0);
 
   static const excludedReasons = [
-    '3', '4', '5', '6', '21', '22', '23', '24',
-    '25', '26', '27', '28', '29', '30', '31'
+    '3', '4', '5', '6', /*'21', */'22', '23', '24',
+    '25', '26', '27', '28', /*'29',*/ '30', '31'
   ];
 
   @override
@@ -81,11 +83,13 @@ class PumpWidget extends StatelessWidget {
         }
 
         return Stack(
+          alignment: Alignment.center,
           children: [
             SizedBox(
               width: 70,
               height: 100,
               child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Builder(
                     builder: (buttonContext) => Tooltip(
@@ -125,10 +129,7 @@ class PumpWidget extends StatelessWidget {
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           backgroundColor: WidgetStateProperty.all(Colors.transparent),
                         ),
-                        child: SizedBox(
-                          height : 70,
-                          child: AppConstants.getAsset(isMobile ? 'mobile pump' : 'pump', pump.status, '', 0),
-                        ),
+                        child: PumpIcon(status: pump.status),
                       ),
                     ),
                   ),
@@ -149,55 +150,25 @@ class PumpWidget extends StatelessWidget {
 
             if (pump.onDelayLeft != '00:00:00' && Formatters().isValidTimeFormat(pump.onDelayLeft))
               Positioned(
+                key: const ValueKey('onDelay'),
                 top: isMobile ? 20 : 40,
                 left: 7.5,
-                child: ChangeNotifierProvider(
-                  create: (_) => DecreaseDurationNotifier(pump.onDelayLeft),
-                  child: Consumer<DecreaseDurationNotifier>(
-                    builder: (context, notifier, _) {
-                      // Hide the widget when countdown reaches 00:00:00
-                      if (notifier.onDelayLeft == '00:00:00') {
-                        return const SizedBox.shrink();
-                      }
-
-                      return Container(
-                        width: 55,
-                        decoration: BoxDecoration(
-                          color: Colors.greenAccent,
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(2),
-                          ),
-                          border: Border.all(
-                            color: Colors.green,
-                            width: 0.5,
-                          ),
-                        ),
-                        child: Center(
-                          child: Column(
-                            children: [
-                              const Text(
-                                "On delay",
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.black,
-                                ),
-                              ),
-                              const Divider(
-                                height: 0,
-                                color: Colors.grey,
-                              ),
-                              Text(
-                                notifier.onDelayLeft,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 10,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+                child: Container(
+                  width: 55,
+                  decoration: BoxDecoration(
+                    color: Colors.greenAccent,
+                    borderRadius: BorderRadius.circular(2),
+                    border: Border.all(color: Colors.green, width: 0.5),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text('On delay', style: TextStyle(fontSize: 10, color: Colors.black)),
+                      const Divider(height: 0, color: Colors.grey),
+                      CountdownText(
+                        value: pump.onDelayLeft,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -223,54 +194,49 @@ class PumpWidget extends StatelessWidget {
 
             if (pump.reason == '11' || pump.reason == '22')
               Positioned(
+                key: const ValueKey('maxCrmBrk'),
                 top: pump.actualValue == '0.0' ? 50 : 40,
                 left: 0,
                 child: Container(
                   width: 67,
                   decoration: BoxDecoration(
                     color: pump.status == 1 ? Colors.greenAccent : Colors.yellowAccent,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    borderRadius: BorderRadius.circular(2),
                     border: Border.all(color: Colors.grey, width: 0.5),
                   ),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        if(pump.actualValue!='0.0')...[
-                          Text('Max: ${pump.actualValue}', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
-                          const Divider(height: 0, color: Colors.grey, thickness: 0.5),
-                        ],
-                        Text(
-                          pump.status == 1 ? 'cRm: ${pump.setValue}' : 'Brk: ${pump.setValue}',
-                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
-                        ),
+                  child: Column(
+                    children: [
+                      if (pump.actualValue != '0.0') ...[
+                        CountdownText(value: pump.actualValue, prefix: 'Max: '),
+                        const Divider(height: 0, color: Colors.grey, thickness: 0.5),
                       ],
-                    ),
+                      CountdownText(
+                        value: pump.setValue,
+                        prefix: pump.status == 1 ? 'cRm: ' : 'Brk: ',
+                      ),
+                    ],
                   ),
                 ),
               )
-
             else if (pump.reason == '8' && isTimeFormat(pump.actualValue.split('_').last))
               Positioned(
+                key: const ValueKey('restartWithin'),
                 top: 40,
                 left: 0,
                 child: Container(
                   width: 67,
                   decoration: BoxDecoration(
                     color: pump.status == 1 ? Colors.greenAccent : Colors.yellowAccent,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    borderRadius: BorderRadius.circular(2),
                     border: Border.all(color: Colors.grey, width: 0.5),
                   ),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        const Text('Restart within', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
-                        const Divider(height: 0, color: Colors.grey, thickness: 0.5),
-                        Text(
-                          pump.actualValue.split('_').last,
-                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
+                  child: Column(
+                    children: [
+                      const Text('Restart within',
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
+                      const Divider(height: 0, color: Colors.grey, thickness: 0.5),
+                      CountdownText(value: pump.actualValue.split('_').last),
+                    ],
                   ),
                 ),
               ),
@@ -325,6 +291,16 @@ class PumpWidget extends StatelessWidget {
             ),
             dense: true,
           ),
+          if (voltages.length == 6)...[
+            _buildVoltageCurrentInfo(voltages.sublist(3, 6), ['RN', 'YN', 'BN']),
+            const SizedBox(height: 5),
+            _buildVoltageCurrentInfo(voltages.sublist(0, 3), ['RY', 'YB', 'BR']),
+          ]else ...[
+            _buildVoltageCurrentInfo(voltages.sublist(0, 3), ['RY', 'YB', 'BR']),
+          ],
+          const SizedBox(height: 8),
+          _buildVoltageCurrentInfo(columns, ['RC', 'YC', 'BC']),
+          const SizedBox(height: 10),
         ],
       ],
     );
@@ -383,8 +359,8 @@ class PumpWidget extends StatelessWidget {
                     String payLoadFinal = jsonEncode({
                       "6300": {"6301": payload}
                     });
-                    MqttService().topicToPublishAndItsMessage(payLoadFinal, '${AppConstants.publishTopic}/$deviceId');
-                    sentUserOperationToServer('${pump.name} Reset Manually', payLoadFinal);
+                    context.read<CommunicationService>().sendCommand(serverMsg: '', payload: payLoadFinal);
+                    sentUserOperationToServer(context, '${pump.name} Reset Manually', payLoadFinal);
                     GlobalSnackBar.show(context, 'Reset comment sent successfully', 200);
                     Navigator.pop(context);
                   },
@@ -472,8 +448,8 @@ class PumpWidget extends StatelessWidget {
               }
 
               final payLoadFinal = jsonEncode({"6200": {"6201": payload}});
-              MqttService().topicToPublishAndItsMessage(payLoadFinal, '${AppConstants.publishTopic}/$deviceId');
-              sentUserOperationToServer('${pump.name} Start Manually', payLoadFinal);
+              context.read<CommunicationService>().sendCommand(serverMsg: '', payload: payLoadFinal);
+              sentUserOperationToServer(context, '${pump.name} Start Manually', payLoadFinal);
               GlobalSnackBar.show(context, 'Pump start comment sent successfully', 200);
               Navigator.pop(context);
             },
@@ -490,8 +466,8 @@ class PumpWidget extends StatelessWidget {
               }
 
               final payLoadFinal = jsonEncode({"6200": {"6201": payload}});
-              MqttService().topicToPublishAndItsMessage(payLoadFinal, '${AppConstants.publishTopic}/$deviceId');
-              sentUserOperationToServer('${pump.name} Stop Manually', payLoadFinal);
+              context.read<CommunicationService>().sendCommand(serverMsg: '', payload: payLoadFinal);
+              sentUserOperationToServer(context, '${pump.name} Stop Manually', payLoadFinal);
               GlobalSnackBar.show(context, 'Pump stop comment sent successfully', 200);
               Navigator.pop(context);
             },
@@ -512,9 +488,10 @@ class PumpWidget extends StatelessWidget {
     return PumpReasonCode.fromCode(code).content;
   }
 
-  void sentUserOperationToServer(String msg, String data) async
+  void sentUserOperationToServer(BuildContext context, String msg, String data) async
   {
-    Map<String, Object> body = {"userId": customerId, "controllerId": controllerId, "messageStatus": msg, "hardware": jsonDecode(data), "createUser": customerId};
+    final userData = context.read<UserProvider>().loggedInUser;
+    Map<String, Object> body = {"userId": customerId, "controllerId": controllerId, "messageStatus": msg, "hardware": jsonDecode(data), "createUser": userData.id};
     final response = await Repository(HttpService()).sendManualOperationToServer(body);
     if (response.statusCode == 200) {
       debugPrint(response.body);
@@ -587,13 +564,13 @@ class AeratorWidget extends StatelessWidget {
         }
 
         return Stack(
+          alignment: Alignment.center,
           children: [
             SizedBox(
               width: 70,
               height: 100,
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Builder(
                     builder: (buttonContext) => Tooltip(
@@ -613,7 +590,7 @@ class AeratorWidget extends StatelessWidget {
                                         hasVoltage?
                                         _buildVoltagePopoverContent(context, voltages, columns, false) :
                                         Container(),
-                                       _buildBottomControlButtons(context),
+                                        _buildBottomControlButtons(context),
                                       ],
                                     ),
                                   );
@@ -657,30 +634,25 @@ class AeratorWidget extends StatelessWidget {
 
             if (pump.onDelayLeft != '00:00:00' && Formatters().isValidTimeFormat(pump.onDelayLeft))
               Positioned(
+                key: const ValueKey('onDelay'),
                 top: isMobile? 20:40,
                 left: 7.5,
                 child: Container(
                   width: 55,
                   decoration: BoxDecoration(
                     color: Colors.greenAccent,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    borderRadius: BorderRadius.circular(2),
                     border: Border.all(color: Colors.green, width: 0.5),
                   ),
-                  child: ChangeNotifierProvider(
-                    create: (_) => DecreaseDurationNotifier(pump.onDelayLeft),
-                    child: Consumer<DecreaseDurationNotifier>(
-                      builder: (context, notifier, _) {
-                        return Center(
-                          child: Column(
-                            children: [
-                              const Text("On delay", style: TextStyle(fontSize: 10, color: Colors.black)),
-                              const Divider(height: 0, color: Colors.grey),
-                              Text(notifier.onDelayLeft, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10)),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
+                  child: Column(
+                    children: [
+                      const Text('On delay', style: TextStyle(fontSize: 10, color: Colors.black)),
+                      const Divider(height: 0, color: Colors.grey),
+                      CountdownText(
+                        value: pump.onDelayLeft,
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 10),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -706,54 +678,49 @@ class AeratorWidget extends StatelessWidget {
 
             if (pump.reason == '11' || pump.reason == '22')
               Positioned(
+                key: const ValueKey('maxCrmBrk'),
                 top: pump.actualValue == '0.0' ? 50 : 40,
                 left: 0,
                 child: Container(
                   width: 67,
                   decoration: BoxDecoration(
                     color: pump.status == 1 ? Colors.greenAccent : Colors.yellowAccent,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    borderRadius: BorderRadius.circular(2),
                     border: Border.all(color: Colors.grey, width: 0.5),
                   ),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        if(pump.actualValue!='0.0')...[
-                          Text('Max: ${pump.actualValue}', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
-                          const Divider(height: 0, color: Colors.grey, thickness: 0.5),
-                        ],
-                        Text(
-                          pump.status == 1 ? 'cRm: ${pump.setValue}' : 'Brk: ${pump.setValue}',
-                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
-                        ),
+                  child: Column(
+                    children: [
+                      if (pump.actualValue != '0.0') ...[
+                        CountdownText(value: pump.actualValue, prefix: 'Max: '),
+                        const Divider(height: 0, color: Colors.grey, thickness: 0.5),
                       ],
-                    ),
+                      CountdownText(
+                        value: pump.setValue,
+                        prefix: pump.status == 1 ? 'cRm: ' : 'Brk: ',
+                      ),
+                    ],
                   ),
                 ),
               )
-
             else if (pump.reason == '8' && isTimeFormat(pump.actualValue.split('_').last))
               Positioned(
+                key: const ValueKey('restartWithin'),
                 top: 40,
                 left: 0,
                 child: Container(
                   width: 67,
                   decoration: BoxDecoration(
                     color: pump.status == 1 ? Colors.greenAccent : Colors.yellowAccent,
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                    borderRadius: BorderRadius.circular(2),
                     border: Border.all(color: Colors.grey, width: 0.5),
                   ),
-                  child: Center(
-                    child: Column(
-                      children: [
-                        const Text('Restart within', style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
-                        const Divider(height: 0, color: Colors.grey, thickness: 0.5),
-                        Text(
-                          pump.actualValue.split('_').last,
-                          style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
+                  child: Column(
+                    children: [
+                      const Text('Restart within',
+                          style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
+                      const Divider(height: 0, color: Colors.grey, thickness: 0.5),
+                      CountdownText(value: pump.actualValue.split('_').last),
+                    ],
                   ),
                 ),
               ),
@@ -862,8 +829,8 @@ class AeratorWidget extends StatelessWidget {
                     String payLoadFinal = jsonEncode({
                       "6300": {"6301": payload}
                     });
-                    MqttService().topicToPublishAndItsMessage(payLoadFinal, '${AppConstants.publishTopic}/$deviceId');
-                    sentUserOperationToServer('${pump.name} Reset Manually', payLoadFinal);
+                    context.read<CommunicationService>().sendCommand(serverMsg: '', payload: payLoadFinal);
+                    sentUserOperationToServer(context, '${pump.name} Reset Manually', payLoadFinal);
                     GlobalSnackBar.show(context, 'Reset comment sent successfully', 200);
                     Navigator.pop(context);
                   },
@@ -958,8 +925,8 @@ class AeratorWidget extends StatelessWidget {
               }
 
               final payLoadFinal = jsonEncode({"6200": {"6201": payload}});
-              MqttService().topicToPublishAndItsMessage(payLoadFinal, '${AppConstants.publishTopic}/$deviceId');
-              sentUserOperationToServer('${pump.name} Start Manually', payLoadFinal);
+              context.read<CommunicationService>().sendCommand(serverMsg: '', payload: payLoadFinal);
+              sentUserOperationToServer(context, '${pump.name} Start Manually', payLoadFinal);
               GlobalSnackBar.show(context, 'Pump start comment sent successfully', 200);
               Navigator.pop(context);
             },
@@ -976,8 +943,8 @@ class AeratorWidget extends StatelessWidget {
               }
 
               final payLoadFinal = jsonEncode({"6200": {"6201": payload}});
-              MqttService().topicToPublishAndItsMessage(payLoadFinal, '${AppConstants.publishTopic}/$deviceId');
-              sentUserOperationToServer('${pump.name} Stop Manually', payLoadFinal);
+              context.read<CommunicationService>().sendCommand(serverMsg: '', payload: payLoadFinal);
+              sentUserOperationToServer(context, '${pump.name} Stop Manually', payLoadFinal);
               GlobalSnackBar.show(context, 'Pump stop comment sent successfully', 200);
               Navigator.pop(context);
             },
@@ -998,9 +965,10 @@ class AeratorWidget extends StatelessWidget {
     return PumpReasonCode.fromCode(code).content;
   }
 
-  void sentUserOperationToServer(String msg, String data) async
+  void sentUserOperationToServer(BuildContext context, String msg, String data) async
   {
-    Map<String, Object> body = {"userId": customerId, "controllerId": controllerId, "messageStatus": msg, "hardware": jsonDecode(data), "createUser": customerId};
+    final userData = context.read<UserProvider>().loggedInUser;
+    Map<String, Object> body = {"userId": customerId, "controllerId": controllerId, "messageStatus": msg, "hardware": jsonDecode(data), "createUser": userData.id};
     final response = await Repository(HttpService()).sendManualOperationToServer(body);
     if (response.statusCode == 200) {
       debugPrint(response.body);
@@ -1060,9 +1028,9 @@ class VoltageWidget extends StatelessWidget {
         return Column(
           children: [
             _buildVoltagePopoverContent(
-                context,
-                voltageList,
-                currentColumns,
+              context,
+              voltageList,
+              currentColumns,
             ),
           ],
         );
@@ -1164,6 +1132,87 @@ class VoltageWidget extends StatelessWidget {
           }),
         ],
       ),
+    );
+  }
+}
+
+
+/// Counts a "hh:mm:ss" value down every second.
+/// A value that is not in that format is shown as it is.
+/// When the device sends a different value, the countdown restarts from it.
+class CountdownText extends StatefulWidget {
+  final String value;      // e.g. "00:05:00"
+  final String prefix;     // e.g. "Max: " or ""
+  final TextStyle style;
+
+  const CountdownText({
+    super.key,
+    required this.value,
+    this.prefix = '',
+    this.style = const TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
+  });
+
+  @override
+  State<CountdownText> createState() => _CountdownTextState();
+}
+
+class _CountdownTextState extends State<CountdownText> {
+  static final _timeRegExp = RegExp(r'^\d{1,3}:[0-5]\d:[0-5]\d$');
+
+  Timer? _timer;
+  Duration _left = Duration.zero;
+  bool _isTime = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(CountdownText old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value) _sync(); // new value from device: restart from it
+  }
+
+  void _sync() {
+    _timer?.cancel();
+    _isTime = _timeRegExp.hasMatch(widget.value);
+    if (!_isTime) return;
+
+    final p = widget.value.split(':');
+    _left = Duration(
+      hours: int.parse(p[0]),
+      minutes: int.parse(p[1]),
+      seconds: int.parse(p[2]),
+    );
+
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      if (_left.inSeconds > 0) {
+        setState(() => _left -= const Duration(seconds: 1));
+      } else {
+        t.cancel();
+      }
+    });
+  }
+
+  String _fmt(Duration d) =>
+      '${d.inHours.toString().padLeft(2, '0')}:'
+          '${(d.inMinutes % 60).toString().padLeft(2, '0')}:'
+          '${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '${widget.prefix}${_isTime ? _fmt(_left) : widget.value}',
+      style: widget.style,
     );
   }
 }

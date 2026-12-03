@@ -27,8 +27,12 @@ class ValveWidgetMobile extends StatefulWidget {
 
 class _ValveWidgetMobileState extends State<ValveWidgetMobile> {
 
-  void _openSensorsPopover(BuildContext context,
-      {String? section, bool hasAnySensor = false}) {
+  void _openSensorsPopover(
+      BuildContext context, {
+        String? section,
+        double popoverHeight = 340,
+        bool hasAnySensor = false,
+      }) {
 
     showPopover(
       context: context,
@@ -44,7 +48,6 @@ class _ValveWidgetMobileState extends State<ValveWidgetMobile> {
       arrowHeight: 15,
       arrowWidth: 30,
       barrierColor: Colors.black54,
-      arrowDyOffset: -40,
     );
   }
 
@@ -277,7 +280,11 @@ class _ValveWidgetMobileState extends State<ValveWidgetMobile> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             GestureDetector(
-              onTap: () => _openSensorsPopover(context),
+              onTap: () => _openSensorsPopover(
+                context,
+                hasAnySensor: hasAnySensor,
+                popoverHeight: hasAnySensor ? 340 : 70,
+              ),
               child: SizedBox(
                 width: 43,
                 height: 43,
@@ -309,8 +316,13 @@ class _ValveWidgetMobileState extends State<ValveWidgetMobile> {
     if (status == 0 && cPer == 100) return Colors.blue;
     if (status == 0 && cPer > 0 && cPer < 100) return Colors.yellow;
     if (status == 2) return Colors.orange;
-    return Colors.red;
+    if (status == 3) return Colors.red;
+    if (status == 4) return const Color(0xFF7C3AED);
+    if (status == 5) return const Color(0xFFE81FAF);
+    if (status == 6) return const Color(0xFF7D50CA);
+    return const Color(0xFF634610);
   }
+
 
   Widget _buildWaterSource(ValveModel valve) {
     final source = valve.waterSources[0];

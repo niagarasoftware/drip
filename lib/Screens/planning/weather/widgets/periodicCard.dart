@@ -39,9 +39,37 @@ class SensorPeriodCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _value('Min', minValue),
-              _value('Max', maxValue),
               _value('Average', averageValue),
+              // _value('Max', maxValue),
+              // _value('Min', minValue),
+              SizedBox(),
+
+               Container(
+                  width: 60,
+                  height: 30,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE3F5EA),
+                    borderRadius: BorderRadius.circular(15),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Colors.black12,
+                        blurRadius: 2,
+                        offset: Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    ' View Log',
+                    style: TextStyle(
+                      color: Color(0xFF1D9505),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+
+
             ],
           ),
         ],

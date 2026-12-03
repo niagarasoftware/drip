@@ -145,8 +145,8 @@ class BleProvider extends ChangeNotifier {
   void editNodeDataFromServer(data, nodeDataFromNodeStatus){
     nodeDataFromServer = data;
     nodeData = nodeDataFromNodeStatus;
-    print("nodeDataFromServer : $nodeDataFromServer");
-    print("nodeData : $nodeData");
+    debugPrint("nodeDataFromServer : $nodeDataFromServer");
+    debugPrint("nodeData : $nodeData");
     // if(AppConstants.ecoGemModelList.contains(nodeData['modelId'])){
     //   nodeDataFromServer['pathSetting']['downloadDirectory'] = "/home/ubuntu/FTP/download/EC25/";
     // }else if(AppConstants.pumpWithValveModelList.contains(nodeData['modelId'])){
@@ -384,8 +384,8 @@ class BleProvider extends ChangeNotifier {
       sendMac.add(i.codeUnitAt(0));
     }
     await sendToHardware!.write(sendMac,
-    withoutResponse:
-    sendToHardware!.properties.writeWithoutResponse);
+        withoutResponse:
+        sendToHardware!.properties.writeWithoutResponse);
   }
 
   void changingNodeToBootMode()async{
@@ -405,7 +405,6 @@ class BleProvider extends ChangeNotifier {
     for (var s in _services) {
       debugPrint('service => $s');
     }
-    print("modelId : ${modelId}");
     final isWlc = AppConstants.wlcModelList.contains(modelId);
     final isPumpWifi = AppConstants.pumpWifiDefault.contains(modelId);
 
@@ -471,7 +470,6 @@ class BleProvider extends ChangeNotifier {
       }
     }
   }
-
 
   void listeningSendToHardwareSubscription(BluetoothCharacteristic? characteristic) {
     debugPrint('listeningSendingData called............................................................');
@@ -799,7 +797,7 @@ class BleProvider extends ChangeNotifier {
         fileMode = FileMode.errorOnConnected;
       }
       notifyListeners();
-      
+
     }catch(e, backTrace){
       fileMode = FileMode.errorOnWhileGetFileName;
       if (kDebugMode) {

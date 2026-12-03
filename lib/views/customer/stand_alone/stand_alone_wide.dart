@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:oro_drip_irrigation/view_models/customer/stand_alone_view_model.dart';
+import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/fert_main_source_card.dart';
 import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/fertilizer_site_card.dart';
 import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/filter_site_card.dart';
 import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/irrigation_line_card.dart';
@@ -335,7 +336,18 @@ class _StandAloneWideState extends State<StandAloneWide> with SingleTickerProvid
       return map;
     }).values.toList();
 
-
+    // NEW fertilizer tank concept: main source pumps + tank valves (deduped)
+    final fertMainSources = <double, FertMainSource>{};
+    final fertTanks = <double, FertTank>{};
+    for (final site in [...cFertilizerSite, ...lFertilizerSite]) {
+      if (!site.hasTankSystem) continue;
+      for (final m in site.tankSystem!.mainSources) {
+        fertMainSources.putIfAbsent(m.source.sNo, () => m);
+      }
+      for (final t in site.tankSystem!.tanks) {
+        fertTanks.putIfAbsent(t.sNo, () => t);
+      }
+    }
 
     return Column(
       children: [
@@ -375,11 +387,15 @@ class _StandAloneWideState extends State<StandAloneWide> with SingleTickerProvid
 
         (!isNova && ddPosition == 0) ? Column(
           children: masterData.irrigationLine.map((line) {
+
             return IrrigationLineCard(
               line: line,
               showSwitch: vm.ddCurrentPosition != 0,
               onToggleValve: (valve, value) {
                 setState(() => valve.isOn = value);
+              },
+              onToggleFogger: (FoggerModel fogger, bool value) {
+                setState(() => fogger.isOn = value);
               },
             );
           }).toList(),
@@ -387,11 +403,13 @@ class _StandAloneWideState extends State<StandAloneWide> with SingleTickerProvid
           children: vm.standAloneData!.sequence.map((sequence) {
 
             final valveRows = sequence.valve.map((valve) {
+
               return DataRow(cells: [
                 DataCell(Image.asset('assets/png/m_valve_grey.png', width: 40, height: 40)),
                 DataCell(Text(valve.name)),
                 const DataCell(SizedBox()),
               ]);
+
             }).toList();
 
             return ValveCardTable(
@@ -411,6 +429,15 @@ class _StandAloneWideState extends State<StandAloneWide> with SingleTickerProvid
 
           }).toList(),
         ) : const SizedBox(),
+
+        FertMainSourceCard(
+          sources: fertMainSources.values.toList(),
+          onChanged: (pump, val) => setState(() => pump.selected = val),
+        ),
+        FertTankValveCard(
+          tanks: fertTanks.values.toList(),
+          onChanged: (valve, val) => setState(() => valve.selected = val),
+        ),
       ],
     );
   }

@@ -8,7 +8,6 @@ class AppConstants {
   static String mqttUrlMobile = Environment.mqttMobileUrl;
   static String userManualBaseUrl = Environment.userManualBaseUrl;
 
-
   static String mqttUrl = Environment.mqttWebUrl;
   static int mqttWebPort = Environment.mqttWebPort;
   static int mqttMobilePort = Environment.mqttMobilePort;
@@ -70,17 +69,17 @@ class AppConstants {
   static const String pumpNotOFF = "dp_irr_pump_r.png";
 
   static const String frtPumpOFF = "dp_pump.png";
-  static const String frtPumpON = "dp_pump_green.gif";
+  static const String frtPumpON = "dp_pump_green.png";
   static const String frtPumpNotON = "dp_pump_orange.png";
   static const String frtPumpNotOFF = "dp_pump_red.png";
 
   static const String frtValveOFF = "valve_grey_wol.png";
-  static const String frtValveON = "valve_green_wol.gif";
+  static const String frtValveON = "valve_green_wol.png";
   static const String frtValveNotON = "valve_orange_wol.png";
   static const String frtValveNotOFF = "valve_red_wol.png";
 
   static const String frtBoosterOFF = "booster_pump.png";
-  static const String frtBoosterON = "booster_pump_g.gif";
+  static const String frtBoosterON = "booster_pump_g.png";
   static const String frtBoosterNotON = "booster_pump_o.png";
   static const String frtBoosterNotOFF = "booster_pump_r.png";
 
@@ -127,6 +126,10 @@ class AppConstants {
   static const String mainValveON = "main_valve_green.png";
   static const String mainValveNotON = "main_valve_orange.png";
   static const String mainValveNotOFF = "main_valve_red.png";
+  static const String mainValveHLP = "main_valve_hlp.png";
+  static const String mainValveHP = "main_valve_hp.png";
+  static const String mainValveLLP= "main_valve_llp.png";
+  static const String mainValveLP= "main_valve_lp.png";
 
   static const String valveOFF = "valve_gray.png";
   static const String valveRunning = "valve_green.png";
@@ -134,6 +137,11 @@ class AppConstants {
   static const String valveNotON = "valve_orange.png";
   static const String valveNotOFF = "valve_red.png";
   static const String valvePending = "valve_yellow.png";
+  static const String valveHLP = "valve_hlp.png";
+  static const String valveHP = "valve_hp.png";
+  static const String valveLLP= "valve_llp.png";
+  static const String valveLP = "valve_lp.png";
+
 
   static const String valveLjOFF = "valve_gray_lj.png";
   static const String valveLjRunning = "valve_green_lj.png";
@@ -141,6 +149,10 @@ class AppConstants {
   static const String valveLjNotON = "valve_orange_lj.png";
   static const String valveLjNotOFF = "valve_red_lj.png";
   static const String valveLjPending = "valve_yellow_lj.png";
+  static const String valveLjHLP = "valve_lj_hlp.png";
+  static const String valveLjHP= "valve_lj_hp.png";
+  static const String valveLjLLP= "valve_lj_llp.png";
+  static const String valveLjLP = "valve_lj_lp.png";
 
   static const String valveCwsOFF = "valve_gray_cws.png";
   static const String valveCwsRunning = "valve_green_cws.png";
@@ -148,6 +160,10 @@ class AppConstants {
   static const String valveCwsNotON = "valve_orange_cws.png";
   static const String valveCwsNotOFF = "valve_red_cws.png";
   static const String valveCwsPending = "valve_yellow_cws.png";
+  static const String valveCwsHLP = "valve_cws_hlp.png";
+  static const String valveCwsHP = "valve_cws_hp.png";
+  static const String valveCwsLLP= "valve_cws_llp.png";
+  static const String valveCwsLP = "valve_cws_lp.png";
 
   static const String lightOFF = "light_gray.png";
   static const String lightON = "light_yellow.png";
@@ -167,7 +183,15 @@ class AppConstants {
   static const String mblFanNotOFF = "m_fan_orange.png";
   static const String mblFanNotON = "m_fan_red.png";
 
+  static const String foggerOFF = "forger_grey.png";
+  static const String foggerON = "fogger_green.png";
+  static const String foggerNotOFF = "fogger_orange.png";
+  static const String foggerNotON = "fogger_red.png";
 
+  static const String mblFoggerOFF = "m_fogger_grey.png";
+  static const String mblFoggerON = "m_fogger_green.png";
+  static const String mblFoggerNotOFF = "m_fogger_orange.png";
+  static const String mblFoggerNotON = "m_fogger_red.png";
 
   static const String gateOFF = "gate_close.png";
   static const String gateON = "gate_open.png";
@@ -310,6 +334,12 @@ class AppConstants {
         break;
       case 'fan_mbl':
         imagePathFinal = _getFanImagePathMobile(keyTwo);
+        break;
+      case 'fogger':
+        imagePathFinal = _getFoggerImagePath(keyTwo);
+        break;
+      case 'fogger_mbl':
+        imagePathFinal = _getFoggerImagePathMobile(keyTwo);
         break;
       case 'gate':
         imagePathFinal = _getGateImagePath(keyTwo);
@@ -610,10 +640,19 @@ class AppConstants {
         return mainValveNotON;
       case 3:
         return mainValveNotOFF;
+      case 4:
+        return mainValveHLP;
+      case 5:
+        return mainValveHP;
+      case 6:
+        return mainValveLLP;
+      case 7:
+        return mainValveLP;
       default:
         return '';
     }
   }
+
 
   static String _getValveImagePath(int status, cPer) {
     switch (status) {
@@ -630,11 +669,18 @@ class AppConstants {
         return valveNotON;
       case 3:
         return valveNotOFF;
+      case 4:
+        return valveHLP;
+      case 5:
+        return valveHP;
+      case 6:
+        return valveLLP;
+      case 7:
+        return valveLP;
       default:
         return '';
     }
   }
-
 
 
   static String _getValveLjImagePath(int status, int cPer) {
@@ -652,6 +698,14 @@ class AppConstants {
         return valveLjNotON;
       case 3:
         return valveLjNotOFF;
+      case 4:
+        return valveLjHLP;
+      case 5:
+        return valveLjHP;
+      case 6:
+        return valveLjLLP;
+      case 7:
+        return valveLjLP;
       default:
         return '';
     }
@@ -672,10 +726,19 @@ class AppConstants {
         return valveCwsNotON;
       case 3:
         return valveCwsNotOFF;
+      case 4:
+        return valveCwsHLP;
+      case 5:
+        return valveCwsHP;
+      case 6:
+        return valveCwsLLP;
+      case 7:
+        return valveCwsLP;
       default:
         return '';
     }
   }
+
 
   static String _getLightImagePath(int status) {
     switch (status) {
@@ -717,6 +780,36 @@ class AppConstants {
         return mblFanNotOFF;
       case 3:
         return mblFanNotON;
+      default:
+        return '';
+    }
+  }
+
+  static String _getFoggerImagePath(int status) {
+    switch (status) {
+      case 0:
+        return foggerOFF;
+      case 1:
+        return foggerON;
+      case 2:
+        return foggerNotOFF;
+      case 3:
+        return foggerNotON;
+      default:
+        return '';
+    }
+  }
+
+  static String _getFoggerImagePathMobile(int status) {
+    switch (status) {
+      case 0:
+        return mblFoggerOFF;
+      case 1:
+        return mblFoggerON;
+      case 2:
+        return mblFoggerNotOFF;
+      case 3:
+        return mblFoggerNotON;
       default:
         return '';
     }
@@ -875,6 +968,7 @@ class AppConstants {
   static int analogSensorInConstant = 94;
   static int normalCriticalInConstant = 95;
   static int globalAlarmInConstant = 96;
+  static int commonAlarmInConstant = 97;
   static int sourceObjectId = 1;
   static int pumpObjectId = 5;
   static int filterSiteObjectId = 4;
@@ -918,6 +1012,7 @@ class AppConstants {
   static int gateObjectId = 43;
   static int flowControlValveObjectId = 45;
   static int dosingMeterObjectId = 47;
+  static int tankValveObjectId = 48;
 
   static List<int> smartPlusEcPhModel = [33];
   static List<int> ecModel = [64];
@@ -942,8 +1037,21 @@ class AppConstants {
   static List<int> singlePhasePumpPlusModel = [69, 70, 71];
   static List<int> singlePhaseShineModel = [96, 97, 98, 99];
   static List<int> singlePhaseElitePlusModel = [100, 101];
+  static List<int> shineAndEliteModelList = [
+    ...shine2V,
+    ...shine4V,
+    ...elite10V,
+    ...singlePhaseShineModel,
+    ...singlePhaseElitePlusModel,
+  ];
   static List<int> singlePhaseEcoGemModel = [102, 103, 104, 105];
   static List<int> singlePhaseEcoGemPlusModel = [106, 107, 108, 109];
+  static List<int> singlePhaseNovaEliteShine = [
+    ...singlePhaseShineModel,
+    ...singlePhaseElitePlusModel,
+    ...singlePhaseEcoGemModel,
+    ...singlePhaseEcoGemPlusModel,
+  ];
   static List<int> pumpPlusModelList = [8, 9, 10, ...wlcModelList, ...aquaculturePumpModelList];
   static List<int> wlcModelList = [76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88];
   static List<int> wlc1010sdModelList = [87, ];
@@ -975,5 +1083,6 @@ class AppConstants {
   static List<int> otherCalibration = [210, 610, 710, 810, 910, 1010, 1110, 1210, 1310, 1410, 1510, 1610, 1710, 1810, 1910, 2010, 2110, 2210];
   static List<int> singlePhaseWlcModelList = [78, 79, 87, 88];
   static List<int> threePhaseWlcModelList = [80, 83, 84, 85];
+  static List<int> threePhaseWireLessWlcModelList = [80];
   static List<int> singleOrThreePhaseWlcModelList = [81, 82, 86];
 }

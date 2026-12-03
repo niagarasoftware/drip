@@ -12,6 +12,218 @@ import '../../../../models/customer/site_model.dart';
 import '../../../../repository/repository.dart';
 import '../../../../services/http_service.dart';
 import '../../../../utils/my_function.dart';
+import 'sensor_icons.dart';
+
+class SensorWidget extends StatelessWidget {
+  final SensorModel sensor;
+  final String sensorType;
+  final String imagePath; // kept so callers don't change; not used any more
+  final int customerId, controllerId;
+
+  const SensorWidget({
+    super.key,
+    required this.sensor,
+    required this.sensorType,
+    required this.imagePath,
+    required this.customerId,
+    required this.controllerId,
+  });
+
+  bool get _isSwitch => sensorType == 'Pressure Switch';
+
+  @override
+  Widget build(BuildContext context) {
+    return Selector<MqttPayloadProvider, String?>(
+      selector: (_, provider) =>
+          provider.getSensorUpdatedValve(sensor.sNo.toString()),
+      builder: (_, status, __) {
+        final statusParts = status?.split(',') ?? [];
+        if (statusParts.length > 1) {
+          sensor.value = statusParts[1];
+        }
+
+        return SizedBox(
+          width: 70,
+          height: 100,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.start,
+            children: [
+              // icon: its centre (y = 22) sits on the main line
+              Builder(
+                builder: (iconContext) => MouseRegion(
+                  cursor: _isSwitch
+                      ? SystemMouseCursors.basic
+                      : SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: _isSwitch ? null : () => _openPopover(iconContext),
+                    child: Tooltip(
+                      message: sensor.name,
+                      child: SensorIcon(
+                        type: sensorType,
+                        value: sensor.value.toString(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              _valueTag(context),
+              const SizedBox(height: 2),
+              Text(
+                sensor.name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10, color: Colors.black54),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  /// Yellow value tag, or Low/High for the pressure switch.
+  Widget _valueTag(BuildContext context) {
+    if (_isSwitch) {
+      final low = sensor.value.toString() == '1';
+      return Container(
+        height: 17,
+        width: 45,
+        decoration: BoxDecoration(
+          color: low ? Colors.green.shade400 : Colors.red.shade400,
+          borderRadius: BorderRadius.circular(3),
+        ),
+        child: Center(
+          child: Text(
+            low ? 'Low' : 'High',
+            style: const TextStyle(
+              fontSize: 10,
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 17,
+      constraints: const BoxConstraints(minWidth: 44, maxWidth: 66),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: Colors.yellow,
+        borderRadius: BorderRadius.circular(2),
+        border: Border.all(color: Colors.grey, width: 0.5),
+      ),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          MyFunction().getUnitByParameter(
+              context, sensorType, sensor.value.toString()) ??
+              '',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+
+  void _openPopover(BuildContext context) {
+    showPopover(
+      context: context,
+      bodyBuilder: (context) => SensorPopoverContent(
+        sensor: sensor,
+        sensorType: sensorType,
+        customerId: customerId,
+        controllerId: controllerId,
+      ),
+      direction: PopoverDirection.bottom,
+      width: 550,
+      height: 310,
+      arrowHeight: 15,
+      arrowWidth: 30,
+      barrierColor: Colors.black54,
+    );
+  }
+
+  Future<List<SensorHourlyDataModel>> fetchSensorData(
+      DateTime fromDate, DateTime toDate) async {
+    List<SensorHourlyDataModel> sensors = [];
+
+    try {
+      final from = DateFormat('yyyy-MM-dd').format(fromDate);
+      final to = DateFormat('yyyy-MM-dd').format(toDate);
+
+      final body = {
+        "userId": customerId,
+        "controllerId": controllerId,
+        "fromDate": from,
+        "toDate": to,
+      };
+
+      final response =
+      await Repository(HttpService()).fetchSensorHourlyData(body);
+
+      if (response.statusCode == 200) {
+        final jsonData = jsonDecode(response.body);
+        if (jsonData["code"] == 200) {
+          sensors = (jsonData['data'] as List).map((item) {
+            final dateStr = item['date'];
+            final Map<String, List<SensorHourlyData>> hourlyDataMap = {};
+
+            item.forEach((key, value) {
+              if (key == 'date') return;
+              if (value is String && value.isNotEmpty) {
+                final entries = value.split(';');
+                hourlyDataMap[key] = entries
+                    .map((entry) =>
+                    SensorHourlyData.fromCsv(entry, key, dateStr))
+                    .toList();
+              } else {
+                hourlyDataMap[key] = [];
+              }
+            });
+
+            return SensorHourlyDataModel(date: dateStr, data: hourlyDataMap);
+          }).toList();
+        }
+      }
+    } catch (e) {
+      debugPrint('Error fetching sensor hourly data: $e');
+    }
+
+    return sensors;
+  }
+
+  List<SensorHourlyData> getSensorDataById(
+      String sensorId, List<SensorHourlyDataModel> sensorData) {
+    final result = <SensorHourlyData>[];
+    for (final model in sensorData) {
+      model.data.forEach((_, sensorList) {
+        result.addAll(sensorList.where((sensor) => sensor.sensorId == sensorId));
+      });
+    }
+    return result;
+  }
+}
+
+/*
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:oro_drip_irrigation/views/common/user_dashboard/widgets/sensor_popover_content.dart';
+import 'package:popover/popover.dart';
+import 'package:provider/provider.dart';
+
+import '../../../../StateManagement/mqtt_payload_provider.dart';
+import '../../../../models/customer/sensor_hourly_data_model.dart';
+import '../../../../models/customer/site_model.dart';
+import '../../../../repository/repository.dart';
+import '../../../../services/http_service.dart';
+import '../../../../utils/my_function.dart';
 
 class SensorWidget extends StatelessWidget {
   final SensorModel sensor;
@@ -111,7 +323,6 @@ class SensorWidget extends StatelessWidget {
                 arrowHeight: 15,
                 arrowWidth: 30,
                 barrierColor: Colors.black54,
-                arrowDyOffset: -40,
               );
             },
             style: ButtonStyle(
@@ -192,7 +403,6 @@ class SensorWidget extends StatelessWidget {
 
     return sensors;
   }
-
   List<SensorHourlyData> getSensorDataById(String sensorId, List<SensorHourlyDataModel> sensorData) {
     final result = <SensorHourlyData>[];
     for (final model in sensorData) {
@@ -202,4 +412,4 @@ class SensorWidget extends StatelessWidget {
     }
     return result;
   }
-}
+}*/

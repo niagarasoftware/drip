@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:mqtt_client/mqtt_browser_client.dart';
-import 'package:mqtt_client/mqtt_server_client.dart';
 import 'package:mqtt_client/mqtt_client.dart';
+import '../utils/enums.dart';
+import 'mqtt_client_factory_stub.dart'
+    if (dart.library.io) 'mqtt_client_factory_io.dart'
+    if (dart.library.html) 'mqtt_client_factory_web.dart';
 import 'package:oro_drip_irrigation/utils/environment.dart';
 import 'package:uuid/uuid.dart';
 import '../Constants/constants.dart';
@@ -55,6 +57,18 @@ class MqttService {
     _schedulePayloadController.add(_schedulePayload);
   }
 
+  // Raw Schedule / Live Irrigation Payload (columnar Map from cM['3601'])
+  Map<String, dynamic>? _rawSchedulePayload;
+  Map<String, dynamic>? get rawSchedulePayload => _rawSchedulePayload;
+  final BehaviorSubject<Map<String, dynamic>?> _rawSchedulePayloadController =
+  BehaviorSubject<Map<String, dynamic>?>.seeded(null);
+  Stream<Map<String, dynamic>?> get rawSchedulePayloadStream => _rawSchedulePayloadController.stream;
+
+  set rawSchedulePayload(Map<String, dynamic>? newPayload) {
+    _rawSchedulePayload = newPayload;
+    _rawSchedulePayloadController.add(_rawSchedulePayload);
+  }
+
   // Pump Dashboard Payload
   PumpControllerData? _pumpDashboardPayload;
   PumpControllerData? get pumpDashboardPayload => _pumpDashboardPayload;
@@ -94,22 +108,10 @@ class MqttService {
 
     if (_client != null) return;
 
-    if (kIsWeb) {
-      _client = MqttBrowserClient(
-        Environment.mqttWebUrl,
-        uniqueId,
-      );
-      _client!.websocketProtocols = ['mqtt'];
-      _client!.port = AppConstants.mqttWebPort;
-
-    } else {
-      _client = MqttServerClient(
-        Environment.mqttMobileUrl,
-        uniqueId,
-      );
-
-      _client!.port = AppConstants.mqttMobilePort;
-    }
+    _client = createMqttClient(
+      kIsWeb ? Environment.mqttWebUrl : Environment.mqttMobileUrl,
+      uniqueId,
+    );
 
     _client!
       ..keepAlivePeriod = 30
@@ -155,6 +157,7 @@ class MqttService {
       }
     }
   }
+
 
   Future<void> topicToSubscribe(String topic) async {
     try {
@@ -243,7 +246,10 @@ class MqttService {
           break;
 
         case '3600':
-          schedulePayload = Constants.dataConversionForScheduleView(payloadMessage['cM']['3601']);
+          if (payloadMessage['cM'] != null && payloadMessage['cM']['3601'] != null) {
+            rawSchedulePayload = Map<String, dynamic>.from(payloadMessage['cM']['3601']);
+            schedulePayload = Constants.dataConversionForScheduleView(payloadMessage['cM']['3601']);
+          }
           break;
 
         case '4200':
@@ -290,10 +296,12 @@ class MqttService {
   void onDisconnected() {
     debugPrint('MQTT disconnected');
     _connectionController.add(MqttConnectionState.disconnected);
+    providerState?.updateAppConnectionState(MQTTConnectionState.disconnected);
   }
 
   void onConnected() {
     debugPrint('MQTT connected');
     _connectionController.add(MqttConnectionState.connected);
+    providerState?.updateAppConnectionState(MQTTConnectionState.connected);
   }
 }

@@ -127,8 +127,8 @@ class _InterfaceSettingState extends State<InterfaceSetting> {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+            color: Colors.white,
             boxShadow: [
               BoxShadow(
                   offset: const Offset(0, 4),

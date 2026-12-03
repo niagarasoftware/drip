@@ -76,6 +76,8 @@ class MasterControllerModel {
   final String digitalInput;
 
   final String? userManualLink;
+  final String last7Days;
+  final String last30Days;
 
   int? communicationMode;
   List<ConfigObject> configObjects;
@@ -119,6 +121,8 @@ class MasterControllerModel {
     required this.ioConnection,
     required this.isSubUser,
     required this.userManualLink,
+    required this.last7Days,
+    required this.last30Days,
 
     required this.ecSensors,
     required this.phSensors,
@@ -209,8 +213,10 @@ class MasterControllerModel {
 
     final waterSourcesRaw = config['waterSource'] as List? ?? [];
     final filterSiteRaw = config['filterSite'] as List? ?? [];
+
     final fertilizerSiteRaw = config['fertilizerSite'] as List? ?? [];
     final moistureSensorRaw = config['moistureSensor'] as List? ?? [];
+
     final valveRaw = config['valve'] as List? ?? [];
 
     final pumpRaw = (config['pump'] as List?) ?? [];
@@ -238,15 +244,29 @@ class MasterControllerModel {
       for (var site in filterSites) site.sNo: site,
     };
 
-    List<FertilizerSiteModel> fertilizerSites =
-    fertilizerSiteRaw.map((item) => FertilizerSiteModel.fromJson(item, configObjects)).toList();
+    // NEW fertilizer tank concept: active ONLY when the key exists and is not empty.
+    final fertilizerChannelRaw = config['fertilizerChannel'] is List
+        ? (config['fertilizerChannel'] as List)
+        : const [];
+    final bool hasFertChannel = fertilizerChannelRaw.isNotEmpty;
+
+    List<FertilizerSiteModel> fertilizerSites = fertilizerSiteRaw
+        .map((item) => FertilizerSiteModel.fromJson(
+      item,
+      configObjects,
+      fertilizerChannelRaw: hasFertChannel ? fertilizerChannelRaw : const [],
+      waterSources: waterSources,
+    ))
+        .toList();
     final fertilizerSiteMap = {
       for (var site in fertilizerSites) site.sNo: site,
     };
 
     // STEP 6: Create IrrigationLineModel from filtered list
     List<IrrigationLineModel> irrigationLines = filteredIrrigationLines
-        .map((item) => IrrigationLineModel.fromJson(item, configObjects, moistureSensorRaw, waterSources, valveRaw))
+        .map((item) => IrrigationLineModel.fromJson(item, configObjects, moistureSensorRaw, waterSources, valveRaw,
+        // fertilizer main sources (6) and tanks (7) are drawn in the fertilizer site, not in the line
+        excludeSourceTypes: hasFertChannel ? const {6, 7} : const {}))
         .toList();
 
     for (var line in irrigationLines) {
@@ -328,6 +348,8 @@ class MasterControllerModel {
       ecSensors: ecSensors,
       phSensors: phSensors,
       userManualLink: json['userManualLink'] as String?,
+      last7Days: json['last7Days']?.toString() ?? '',
+      last30Days: json['last30Days']?.toString() ?? '',
     );
   }
 }
@@ -348,6 +370,15 @@ class WaterSourceModel {
   final List<SensorModel> level;
   final List<SensorModel> floatSwitches;
 
+  /// NEW (fertilizer tank concept): valves that fill this source/tank
+  /// (inletTankValve) and valves that drain it (outletTankValve).
+  final List<double> inletTankValveSno;
+  final List<double> outletTankValveSno;
+
+  static List<double> _snoList(dynamic v) => v is List
+      ? v.whereType<num>().map((e) => e.toDouble()).toList()
+      : <double>[];
+
   WaterSourceModel({
     required this.sNo,
     required this.name,
@@ -363,6 +394,8 @@ class WaterSourceModel {
     required this.level,
 
     required this.floatSwitches,
+    this.inletTankValveSno = const [],
+    this.outletTankValveSno = const [],
   });
 
   factory WaterSourceModel.fromJson(Map<String, dynamic> json,
@@ -428,6 +461,8 @@ class WaterSourceModel {
       outletPumpSno: List<double>.from(json['outletPump'].map((e) => e.toDouble())),
       level: levelSensor,
       floatSwitches: [],
+      inletTankValveSno: _snoList(json['inletTankValve']),
+      outletTankValveSno: _snoList(json['outletTankValve']),
     );
   }
 
@@ -498,6 +533,7 @@ class IrrigationLineModel {
   final List<LightModel> lightObjects;
   final List<FanModel> fanObjects;
   final List<GateModel> gateObjects;
+  final List<FoggerModel> foggerObjects;
   final List<SensorModel> prsSwitch;
   final List<SensorModel> pressureIn;
   final List<SensorModel> pressureOut;
@@ -528,6 +564,7 @@ class IrrigationLineModel {
     required this.lightObjects,
     required this.fanObjects,
     required this.gateObjects,
+    required this.foggerObjects,
     required this.prsSwitch,
     required this.pressureIn,
     required this.pressureOut,
@@ -543,21 +580,35 @@ class IrrigationLineModel {
   });
 
   factory IrrigationLineModel.fromJson(Map<String, dynamic> json, List<ConfigObject> configObjects,
-      var moistureSensorRaw, List<WaterSourceModel> waterSources, var valveRaw) {
+      var moistureSensorRaw, List<WaterSourceModel> waterSources, var valveRaw,
+      {Set<int> excludeSourceTypes = const {}}) {
+
+    // Sources used for the irrigation-line display (old behaviour when nothing is excluded).
+    final lineSources = waterSources
+        .where((s) => !excludeSourceTypes.contains(s.sourceType))
+        .toList();
 
     final sourcePumpList = (json['sourcePump'] as List?) ?? [];
     final sourcePumpSet = sourcePumpList.map((e) => (e as num).toDouble()).toSet();
+
+    /*final matchedInletSources = WaterSourceUtils.getWaterSourcesByOutletPump(
+      sourcePumpSet: sourcePumpSet,
+      allWaterSources: lineSources,
+      isAerator: false,
+    );*/
+
     final matchedInletSources = WaterSourceUtils.getWaterSourcesByOutletPump(
       sourcePumpSet: sourcePumpSet,
-      allWaterSources: waterSources,
+      allWaterSources: lineSources,
       isAerator: false,
+      includeInletOnly: true,
     );
 
     final irrPumpList = (json['irrigationPump'] as List?) ?? [];
     final irrPumpSet = irrPumpList.map((e) => (e as num).toDouble()).toSet();
     final matchedOutLetSources = WaterSourceUtils.getWaterSourcesByOutletPump(
       sourcePumpSet: irrPumpSet,
-      allWaterSources: waterSources,
+      allWaterSources: lineSources,
       isAerator: false,
     );
 
@@ -567,7 +618,7 @@ class IrrigationLineModel {
     final aeratorSet = aeratorList.map((e) => (e as num).toDouble()).toSet();
     final matchedAeratorSources = WaterSourceUtils.getWaterSourcesByOutletPump(
       sourcePumpSet: aeratorSet,
-      allWaterSources: waterSources,
+      allWaterSources: lineSources,
       isAerator: true,
     );
 
@@ -611,6 +662,13 @@ class IrrigationLineModel {
     final soilTemperature = configObjects
         .where((obj) => soilTemperatureSNoSet.contains(obj.sNo))
         .map((obj) => SensorModel.fromConfigObject(obj))
+        .toList();
+
+
+    final foggerSNoSet = ((json['fogger'] as List?) ?? []).map((e) => e).toSet();
+    final fogger = configObjects
+        .where((obj) => foggerSNoSet.contains(obj.sNo))
+        .map((obj) => FoggerModel.fromConfigObject(obj))
         .toList();
 
     final valveSNoSet = ((json['valve'] as List?) ?? []).map((e) => e).toSet();
@@ -826,6 +884,7 @@ class IrrigationLineModel {
       lightObjects: lights,
       fanObjects: fans,
       gateObjects: gates,
+      foggerObjects: fogger,
       prsSwitch: pressureSwitch,
       pressureIn: pressureIn,
       pressureOut: pressureOut,
@@ -1055,7 +1114,7 @@ class PumpModel {
   }
 }
 
-  /*factory PumpModel.fromConfigObject(ConfigObject obj) {
+/*factory PumpModel.fromConfigObject(ConfigObject obj) {
 
     return PumpModel(
       sNo: obj.sNo,
@@ -1207,6 +1266,190 @@ class FertilizerSiteModel {
   List<Ec>? ec;
   List<Ph>? ph;
 
+  /// NEW: main sources (type 6) -> tanks (type 7) -> injectors.
+  /// null => old fertilizer UI.
+  FertTankSystem? tankSystem;
+  bool get hasTankSystem => tankSystem != null && tankSystem!.tanks.isNotEmpty;
+
+  FertilizerSiteModel({
+    required this.objectId,
+    required this.sNo,
+    required this.name,
+    this.connectionNo,
+    required this.objectName,
+    required this.type,
+    this.controllerId,
+    this.count,
+    required this.siteMode,
+    required this.channel,
+    required this.boosterPump,
+    required this.agitator,
+    required this.selector,
+    required this.ec,
+    required this.ph,
+  });
+
+  /// Accepts a number (0 = none) or a list of numbers.
+  static List<double> _snoList(dynamic v) {
+    if (v is num) return v == 0 ? <double>[] : [v.toDouble()];
+    if (v is List) {
+      return v
+          .whereType<num>()
+          .where((e) => e != 0)
+          .map((e) => e.toDouble())
+          .toList();
+    }
+    return <double>[];
+  }
+
+  static String _key(num n) => n.toStringAsFixed(3);
+
+  factory FertilizerSiteModel.fromJson(Map<String, dynamic> json, List<ConfigObject> configObjects,
+      {List<dynamic> fertilizerChannelRaw = const [],
+        List<WaterSourceModel> waterSources = const []}) {
+
+    final channelSNoSet = ((json['channel'] as List?) ?? [])
+        .map((e) => (e['sNo'] as num).toStringAsFixed(3))
+        .toSet();
+
+    final channel = configObjects
+        .where((obj) => channelSNoSet.contains(obj.sNo.toStringAsFixed(3)))
+        .map(Channel.fromConfigObject)
+        .toList();
+
+    final fertChannelRawByKey = <String, Map>{
+      for (final r in fertilizerChannelRaw)
+        if (r is Map && r['sNo'] is num) _key(r['sNo'] as num): r,
+    };
+
+    final siteChannelRawByKey = <String, Map>{
+      for (final r in ((json['channel'] as List?) ?? []))
+        if (r is Map && r['sNo'] is num) _key(r['sNo'] as num): r,
+    };
+
+    final configByKey = <String, ConfigObject>{
+      for (final o in configObjects) _key(o.sNo): o,
+    };
+
+    for (final ch in channel) {
+      final fertRaw = fertChannelRawByKey[_key(ch.sNo)];
+      final siteRaw = siteChannelRawByKey[_key(ch.sNo)];
+
+      final dosingSNos = <double>{
+        ..._snoList(fertRaw?['dosingMeter']),
+        ..._snoList(siteRaw?['dosingMeter']),
+      };
+
+      ch.dosingMeter = dosingSNos
+          .where((s) => configByKey.containsKey(_key(s)))
+          .map((s) => DosingMeterModel.fromConfigObject(configByKey[_key(s)]!))
+          .toList();
+    }
+    // ------------------------------------------------------------
+
+    final boosterPumpSNo = ((json['boosterPump'] as List?)?.first ?? 0) as num;
+
+    final boosterPump = configObjects
+        .where((obj) => boosterPumpSNo == obj.sNo)
+        .map(BoosterPump.fromConfigObject)
+        .toList();
+
+    final selectorSNos = ((json['selector'] as List?) ?? []).map((e) => e).toSet();
+
+    final cheSelector = configObjects
+        .where((obj) => selectorSNos.contains(obj.sNo))
+        .map((obj) => CheSelector.fromConfigObject(obj))
+        .toList();
+
+    final agitatorSNoSet = ((json['agitator'] as List?) ?? [])
+        .map((e) => (e as num).toDouble())
+        .toSet();
+
+    final agitator = configObjects
+        .where((obj) => agitatorSNoSet.contains(obj.sNo))
+        .map(Agitator.fromConfigObject)
+        .toList();
+
+    final ecSNoSet = ((json['ec'] as List?) ?? []).map((e) => e).toSet();
+    final ecSensor = configObjects.where((obj) => ecSNoSet.contains(obj.sNo))
+        .map(Ec.fromConfigObject).toList();
+
+    final phSNoSet = ((json['ph'] as List?) ?? []).map((e) => e).toSet();
+    final phSensor = configObjects.where((obj) => phSNoSet.contains(obj.sNo))
+        .map(Ph.fromConfigObject).toList();
+
+    final site = FertilizerSiteModel(
+      objectId: json['objectId'],
+      sNo: json['sNo'].toDouble(),
+      name: json['name'],
+      connectionNo: json['connectionNo'],
+      objectName: json['objectName'],
+      type: json['type'],
+      controllerId: json['controllerId'],
+      count: json['count'],
+      siteMode: json['siteMode'],
+      channel: channel,
+      boosterPump: boosterPump,
+      agitator: agitator,
+      selector: cheSelector,
+      ec: ecSensor,
+      ph: phSensor,
+    );
+
+    site.tankSystem = FertTankSystem.build(
+      channels: channel,
+      fertilizerChannelRaw: fertilizerChannelRaw,
+      waterSources: waterSources,
+      configObjects: configObjects,
+    );
+    return site;
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'objectId': objectId,
+      'sNo': sNo,
+      'name': name,
+      'connectionNo': connectionNo,
+      'objectName': objectName,
+      'type': type,
+      'controllerId': controllerId,
+      'count': count,
+      'siteMode': siteMode,
+      'channel': channel.map((e) => e.toJson()).toList(),
+      'boosterPump': boosterPump.map((e) => e.toJson()).toList(),
+      'agitator': agitator.map((e) => e.toJson()).toList(),
+      'selector': selector.map((e) => e.toJson()).toList(),
+      'ec': ec?.map((e) => e.toJson()).toList(),
+      'ph': ph?.map((e) => e.toJson()).toList(),
+    };
+  }
+}
+
+
+/*class FertilizerSiteModel {
+  final int objectId;
+  final double sNo;
+  final String name;
+  final String? connectionNo;
+  final String objectName;
+  final String type;
+  final int? controllerId;
+  final int? count;
+  final int siteMode;
+  final List<Channel> channel;
+  final List<BoosterPump> boosterPump;
+  final List<Agitator> agitator;
+  final List<CheSelector> selector;
+
+  List<Ec>? ec;
+  List<Ph>? ph;
+
+  /// NEW: main sources (type 6) -> tanks (type 7) -> injectors.
+  /// null => old fertilizer UI.
+  FertTankSystem? tankSystem;
+  bool get hasTankSystem => tankSystem != null && tankSystem!.tanks.isNotEmpty;
+
   FertilizerSiteModel({
     required this.objectId,
     required this.sNo,
@@ -1226,7 +1469,9 @@ class FertilizerSiteModel {
 
   });
 
-  factory FertilizerSiteModel.fromJson(Map<String, dynamic> json, List<ConfigObject> configObjects) {
+  factory FertilizerSiteModel.fromJson(Map<String, dynamic> json, List<ConfigObject> configObjects,
+      {List<dynamic> fertilizerChannelRaw = const [],
+        List<WaterSourceModel> waterSources = const []}) {
 
     final channelSNoSet = ((json['channel'] as List?) ?? [])
         .map((e) => (e['sNo'] as num).toStringAsFixed(3))
@@ -1252,15 +1497,25 @@ class FertilizerSiteModel {
         .map((obj) => CheSelector.fromConfigObject(obj))
         .toList();
 
+    final agitatorSNoSet = ((json['agitator'] as List?) ?? [])
+        .map((e) => (e as num).toDouble())
+        .toSet();
 
-    final agitatorList = json['agitator'] as List?;
-    final agitatorSNo = (agitatorList != null && agitatorList.isNotEmpty)
-        ? agitatorList.first as num
-        : 0;
     final agitator = configObjects
-        .where((obj) => agitatorSNo == obj.sNo)
+        .where((obj) => agitatorSNoSet.contains(obj.sNo))
         .map(Agitator.fromConfigObject)
         .toList();
+
+
+    // final agitatorList = json['agitator'] as List?;
+    // final agitatorSNo = (agitatorList != null && agitatorList.isNotEmpty)
+    //     ? agitatorList.first as num
+    //     : 0;
+    //
+    // final agitator = configObjects
+    //     .where((obj) => agitatorSNo == obj.sNo)
+    //     .map(Agitator.fromConfigObject)
+    //     .toList();
 
     final ecSNoSet = ((json['ec'] as List?) ?? []).map((e) => e).toSet();
     final ecSensor = configObjects.where((obj) => ecSNoSet.contains(obj.sNo))
@@ -1270,7 +1525,7 @@ class FertilizerSiteModel {
     final phSensor = configObjects.where((obj) => phSNoSet.contains(obj.sNo))
         .map(Ph.fromConfigObject).toList();
 
-    return FertilizerSiteModel(
+    final site = FertilizerSiteModel(
       objectId: json['objectId'],
       sNo: json['sNo'].toDouble(),
       name: json['name'],
@@ -1287,6 +1542,14 @@ class FertilizerSiteModel {
       ec: ecSensor,
       ph: phSensor,
     );
+
+    site.tankSystem = FertTankSystem.build(
+      channels: channel,
+      fertilizerChannelRaw: fertilizerChannelRaw,
+      waterSources: waterSources,
+      configObjects: configObjects,
+    );
+    return site;
   }
 
   Map<String, dynamic> toJson() {
@@ -1308,9 +1571,9 @@ class FertilizerSiteModel {
       'ph': ph?.map((e) => e.toJson()).toList(),
     };
   }
-}
+}*/
 
-class Channel implements FertilizerItem {
+/*class Channel implements FertilizerItem {
   final double sNo;
   @override
   final String name;
@@ -1372,6 +1635,81 @@ class Channel implements FertilizerItem {
       'flowRateLpH': flowRateLpH,
       'onTime': onTime,
       'offTime': offTime,
+    };
+  }
+}*/
+
+class Channel implements FertilizerItem {
+  final double sNo;
+  @override
+  final String name;
+  @override
+  bool selected;
+
+  int status;
+  String frtMethod;
+  String duration;
+  String completedDrQ;
+  String flowRateLpH;
+  String onTime;
+  String offTime;
+
+  /// NEW: dosing meter(s) assigned to this channel
+  List<DosingMeterModel> dosingMeter;
+
+  Channel({
+    required this.sNo,
+    required this.name,
+    this.status = 0,
+    this.selected = false,
+    this.frtMethod = '0',
+    this.duration = '00:00:00',
+    this.completedDrQ = '00:00:00',
+    this.flowRateLpH = '-',
+    this.onTime = '0',
+    this.offTime = '0',
+    List<DosingMeterModel>? dosingMeter,
+  }) : dosingMeter = dosingMeter ?? [];
+
+  factory Channel.fromConfigObject(ConfigObject obj) {
+    return Channel(
+      sNo: obj.sNo,
+      name: obj.name,
+    );
+  }
+
+  factory Channel.fromJson(Map<String, dynamic> json) {
+    return Channel(
+      sNo: (json['sNo'] as num).toDouble(),
+      name: json['name'] ?? '',
+      status: json['status'] ?? 0,
+      selected: json['selected'] ?? false,
+      frtMethod: json['frtMethod'] ?? '0',
+      duration: json['duration'] ?? '00:00:00',
+      completedDrQ: json['completedDrQ'] ?? '00:00:00',
+      flowRateLpH: json['flowRateLpH'] ?? '-',
+      onTime: json['onTime'] ?? '0',
+      offTime: json['offTime'] ?? '0',
+      dosingMeter: ((json['dosingMeter'] as List?) ?? [])
+          .whereType<Map<String, dynamic>>()
+          .map(DosingMeterModel.fromJson)
+          .toList(),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'sNo': sNo,
+      'name': name,
+      'status': status,
+      'selected': selected,
+      'frtMethod': frtMethod,
+      'duration': duration,
+      'completedDrQ': completedDrQ,
+      'flowRateLpH': flowRateLpH,
+      'onTime': onTime,
+      'offTime': offTime,
+      'dosingMeter': dosingMeter.map((e) => e.toJson()).toList(),
     };
   }
 }
@@ -1784,6 +2122,42 @@ class ValveModel {
   }
 }
 
+class FoggerModel {
+  final double sNo;
+  final String name;
+  int status;
+  int completePercent;
+  bool isOn;
+  String lastRunningDT;
+  List<PressureSensor> inputPressure = [];
+  List<PressureSensor> lateralPressure = [];
+
+  FoggerModel({
+    required this.sNo,
+    required this.name,
+    this.status = 0,
+    this.completePercent = 0,
+    this.isOn = false,
+    this.lastRunningDT = '0000-00-00 00:00',
+  });
+
+  factory FoggerModel.fromConfigObject(ConfigObject obj) {
+
+    return FoggerModel(
+      sNo: obj.sNo,
+      name: obj.name,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'sNo': sNo,
+      'name': name,
+      "status": status,
+    };
+  }
+}
+
 class MainValveModel {
   final double sNo;
   final String name;
@@ -1945,6 +2319,33 @@ class GateModel {
     };
   }
 }
+
+/*class FoggerModel {
+  final double sNo;
+  final String name;
+  int status;
+
+  FoggerModel({
+    required this.sNo,
+    required this.name,
+    this.status = 0,
+  });
+
+  factory FoggerModel.fromConfigObject(ConfigObject obj) {
+    return FoggerModel(
+      sNo: obj.sNo,
+      name: obj.name,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'sNo': sNo,
+      'name': name,
+      "status": status,
+    };
+  }
+}*/
 
 class ValveSA {
   final double sNo;
@@ -2472,6 +2873,65 @@ class WaterSourceUtils {
     required Set<double> sourcePumpSet,
     required List<WaterSourceModel> allWaterSources,
     required bool isAerator,
+    bool includeInletOnly = false, // add sources that only have inlet pumps
+  }) {
+    final result = <WaterSourceModel>[];
+    final inletOnly = <WaterSourceModel>[];
+
+    for (final source in allWaterSources) {
+      final matchingOutletPumps = source.outletPump
+          .where((pump) => sourcePumpSet.contains(pump.sNo))
+          .toList();
+
+      final matchingAeratorPumps = source.aeratorPump
+          .where((pump) => sourcePumpSet.contains(pump.sNo))
+          .toList();
+
+      if (matchingOutletPumps.isNotEmpty || matchingAeratorPumps.isNotEmpty) {
+        result.add(WaterSourceModel(
+          sNo: source.sNo,
+          name: source.name,
+          sourceType: source.sourceType,
+          inletPumpSno: [],
+          outletPumpSno: [],
+          inletPump: [],
+          outletPump: matchingOutletPumps,
+          aeratorPump: matchingAeratorPumps,
+          isWaterInAndOut: false,
+          level: source.level,
+          floatSwitches: source.floatSwitches,
+        ));
+      } else if (includeInletOnly &&
+          source.outletPump.isEmpty &&
+          source.inletPump.any((pump) => sourcePumpSet.contains(pump.sNo))) {
+        // Final tank: only inlet pumps feed it, no outlet pump.
+        inletOnly.add(WaterSourceModel(
+          sNo: source.sNo,
+          name: source.name,
+          sourceType: source.sourceType,
+          inletPumpSno: source.inletPumpSno,
+          outletPumpSno: [],
+          inletPump: [],          // pumps already shown on the source before it
+          outletPump: [],
+          aeratorPump: [],
+          isWaterInAndOut: false,
+          level: source.level,
+          floatSwitches: source.floatSwitches,
+        ));
+      }
+    }
+
+    // inlet-only sources go last
+    return [...result, ...inletOnly];
+  }
+}
+
+/*class WaterSourceUtils {
+
+  static List<WaterSourceModel> getWaterSourcesByOutletPump({
+    required Set<double> sourcePumpSet,
+    required List<WaterSourceModel> allWaterSources,
+    required bool isAerator,
   }) {
     return allWaterSources.map((source) {
 
@@ -2501,7 +2961,7 @@ class WaterSourceUtils {
     }).whereType<WaterSourceModel>().toList();
   }
 
-}
+}*/
 
 class UserPermission {
   final int sNo;
@@ -2554,6 +3014,242 @@ class LinePermission {
     return {
       'sNo': sNo,
       'name': name,
+      'status': status,
+    };
+  }
+}
+
+// ============================================================
+// NEW FERTILIZER TANK CONCEPT
+//   sourceType 6 (main fert source) --pump / inletTankValve-->
+//   sourceType 7 (fert tank) --outletTankValve--> injectors (fertilizerChannel.source)
+// ============================================================
+
+class TankValveModel {
+  final double sNo;
+  final String name;
+  int status;
+  bool selected = false;
+  int completePercent;
+  final List<double> assignObject;
+
+  /// Injectors (fertilizerChannel) fed through this valve.
+  List<double> channelSNos = [];
+  List<String> channelNames = [];
+
+  TankValveModel({
+    required this.sNo,
+    required this.name,
+    this.status = 0,
+    this.completePercent = 0,
+    this.assignObject = const [],
+  });
+
+  factory TankValveModel.fromConfigObject(ConfigObject obj) {
+    return TankValveModel(
+      sNo: obj.sNo,
+      name: obj.name,
+      assignObject: List<double>.from(obj.assignObject),
+    );
+  }
+}
+
+class FertMainSource {
+  final WaterSourceModel source; // sourceType 6
+  final List<double> tankSNos; // tanks it fills
+  FertMainSource({required this.source, required this.tankSNos});
+  List<PumpModel> get pumps => source.outletPump;
+}
+
+class FertTank {
+  final WaterSourceModel source; // sourceType 7
+  final List<double> mainSourceSNos;
+  final List<TankValveModel> inletValves;
+  final List<TankValveModel> outletValves;
+
+  FertTank({
+    required this.source,
+    required this.mainSourceSNos,
+    required this.inletValves,
+    required this.outletValves,
+  });
+
+  double get sNo => source.sNo;
+  String get name => source.name;
+}
+
+class FertTankSystem {
+  final List<FertMainSource> mainSources;
+  final List<FertTank> tanks;
+
+  FertTankSystem({required this.mainSources, required this.tanks});
+
+  /// Returns null (=> old UI) unless fertilizerChannel is present and
+  /// at least one injector of this site lists a sourceType-7 tank.
+  static FertTankSystem? build({
+    required List<Channel> channels,
+    required List<dynamic> fertilizerChannelRaw,
+    required List<WaterSourceModel> waterSources,
+    required List<ConfigObject> configObjects,
+  }) {
+    if (fertilizerChannelRaw.isEmpty || waterSources.isEmpty) return null;
+
+    // fertilizerChannel[i] = { sNo, outletTankValve: [48.xxx, ...] }
+    final channelRawBySNo = <double, Map<String, dynamic>>{
+      for (final r in fertilizerChannelRaw)
+        if (r is Map && r['sNo'] is num)
+          (r['sNo'] as num).toDouble(): Map<String, dynamic>.from(r),
+    };
+
+    // Any outlet tank valve declared by fertilizerChannel means new concept
+    final anyOutlet = channelRawBySNo.values.any((r) {
+      final list = r['outletTankValve'];
+      return list is List && list.isNotEmpty;
+    });
+    if (!anyOutlet) return null;
+
+    // Lookups
+    final tanksBySNo = <double, WaterSourceModel>{
+      for (final s in waterSources)
+        if (s.sourceType == 7) s.sNo: s,
+    };
+    final mainsBySNo = <double, WaterSourceModel>{
+      for (final s in waterSources)
+        if (s.sourceType == 6) s.sNo: s,
+    };
+    final valvesBySNo = <double, TankValveModel>{
+      for (final o in configObjects)
+        if (o.objectId == 48 || o.objectName == 'Tank Valve')
+          o.sNo: TankValveModel.fromConfigObject(o),
+    };
+
+    // Map: outletValveSNo -> injector channel that consumes it
+    final outletToChannel = <double, Channel>{};
+    for (final ch in channels) {
+      final raw = channelRawBySNo[ch.sNo];
+      if (raw == null) continue;
+      final list = raw['outletTankValve'];
+      if (list is! List) continue;
+      for (final v in list) {
+        if (v is num) outletToChannel[v.toDouble()] = ch;
+      }
+    }
+
+    // Build tanks
+    final tanks = <FertTank>[];
+    final usedMains = <double>{};
+    final mainToTanks = <double, List<double>>{};
+
+    for (final t in tanksBySNo.values) {
+      final inletSNos  = List<double>.from(t.inletTankValveSno);
+      final outletSNos = List<double>.from(t.outletTankValveSno);
+
+      // skip tanks with no outlet valve
+      if (outletSNos.isEmpty) continue;
+
+      final inletValves = inletSNos
+          .where(valvesBySNo.containsKey)
+          .map((e) => valvesBySNo[e]!)
+          .toList();
+
+      final outletValves = outletSNos
+          .where(valvesBySNo.containsKey)
+          .map((e) => valvesBySNo[e]!)
+          .toList();
+
+      // Attach injector info to each outlet valve
+      for (final v in outletValves) {
+        final ch = outletToChannel[v.sNo];
+        if (ch != null) {
+          if (!v.channelSNos.contains(ch.sNo)) {
+            v.channelSNos.add(ch.sNo);
+            v.channelNames.add(ch.name);
+          }
+        } else {
+          // fallback: use assignObject to resolve tank, then find channel by tank
+          // (rare — fertilizerChannel didn't list this valve)
+        }
+      }
+
+      // Main source: type-6 whose outlet pump feeds this tank's inlet pump
+      final mains = <double>[];
+      for (final m in mainsBySNo.values) {
+        final byPump = m.outletPumpSno.any(t.inletPumpSno.contains);
+        if (byPump) {
+          mains.add(m.sNo);
+          usedMains.add(m.sNo);
+          mainToTanks.putIfAbsent(m.sNo, () => []).add(t.sNo);
+        }
+      }
+
+      tanks.add(FertTank(
+        source: t,
+        mainSourceSNos: mains,
+        inletValves: inletValves,
+        outletValves: outletValves,
+      ));
+    }
+
+    if (tanks.isEmpty) return null;
+
+    final mainSources = (usedMains.toList()..sort())
+        .where(mainsBySNo.containsKey)
+        .map((sno) => FertMainSource(
+      source: mainsBySNo[sno]!,
+      tankSNos: mainToTanks[sno] ?? const [],
+    ))
+        .toList();
+
+    return FertTankSystem(mainSources: mainSources, tanks: tanks);
+  }
+}
+
+
+
+
+// ============================================================
+// Replace the existing `FertilizerSiteModel` and `Channel` classes in your
+// site model file with the ones below, and add `DosingMeterModel`.
+// Everything else in the file stays unchanged.
+// ============================================================
+
+// ------------------------------------------------------------
+// NEW: Dosing meter model
+// ------------------------------------------------------------
+class DosingMeterModel {
+  final double sNo;
+  final String name;
+  String value; // live dosed quantity / flow, updated from MQTT
+  int status;
+
+  DosingMeterModel({
+    required this.sNo,
+    required this.name,
+    this.value = '0',
+    this.status = 0,
+  });
+
+  factory DosingMeterModel.fromConfigObject(ConfigObject obj) {
+    return DosingMeterModel(
+      sNo: obj.sNo,
+      name: obj.name,
+    );
+  }
+
+  factory DosingMeterModel.fromJson(Map<String, dynamic> json) {
+    return DosingMeterModel(
+      sNo: (json['sNo'] as num).toDouble(),
+      name: json['name'] ?? '',
+      value: json['value']?.toString() ?? '0',
+      status: json['status'] ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'sNo': sNo,
+      'name': name,
+      'value': value,
       'status': status,
     };
   }

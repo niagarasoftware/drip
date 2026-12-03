@@ -108,7 +108,7 @@ class _PumpTopicChangePageState extends State<PumpTopicChangePage> {
   }
 
   Future<void> fetchData() async {
-    final url = Uri.parse('http://13.235.254.21:9000/getConfigs');
+    final url = Uri.parse('http://13.235.254.21:9000/api/server/config/get');
 
     try {
       final response =

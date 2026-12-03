@@ -66,6 +66,7 @@ Widget buildCustomerMainScreen({required int index, required UserRole role, requ
           'userId': userId,
           'controllerId': cMaster.controllerId,
           'customerId': cSite.customerId,
+          'deviceId': cMaster.deviceId,
         },
         masterData: cMaster,
       ) : isOms ? OmsLog(
@@ -149,9 +150,14 @@ Map<String, dynamic> dashboardToWeatherFormat(
     "serialNumber": 1,
   });
 
+  debugPrint("dashboardToWeatherFormat last7Days: ${dashboard.last7Days}");
+  debugPrint("dashboardToWeatherFormat last30Days: ${dashboard.last30Days}");
+
   return {
     "weatherLive": dashboard.live?.toJson(),
     "deviceList": deviceList,
     "configObject": configList,
+    "last7Days": dashboard.last7Days,
+    "last30Days": dashboard.last30Days,
   };
 }

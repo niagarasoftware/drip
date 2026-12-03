@@ -1,9 +1,8 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:oro_drip_irrigation/Screens/planning/weather/widgets/periodicCard.dart';
+import 'package:oro_drip_irrigation/Screens/planning/weather/widgets/periodicCardCurrent.dart';
+import 'package:oro_drip_irrigation/Screens/planning/weather/model/weather_model.dart';
 
-import '../view/weather_screen_new.dart';
 import '../weather_co2_card.dart';
 import '../weather_rainfall_card.dart';
 import '../weather_wind_card.dart';
@@ -34,6 +33,7 @@ class SensorTileNew extends StatelessWidget {
   final double minValue;
   final double maxValue;
   final String otherValue;
+  final String? wetHours;
 
   // 7-day values
   final double last7DaysMin;
@@ -55,6 +55,7 @@ class SensorTileNew extends StatelessWidget {
     required this.minValue,
     required this.maxValue,
     required this.otherValue,
+    this.wetHours,
     required this.last7DaysMin,
     required this.last7DaysMax,
     required this.last7DaysAverage,
@@ -67,20 +68,15 @@ class SensorTileNew extends StatelessWidget {
   Widget build(BuildContext context) {
     final normalizedTitle = title.toLowerCase();
 
-    const double sensorCardHeight = 430;
-
-    Widget sensorContent;
-
-    // CO2
     if (normalizedTitle.contains('co2')) {
-      sensorContent = CO2Card(
+      return CO2Card(
         icon: icon,
         co2Value: value.toInt(),
         maxValue: 2000,
         title: title,
         message: '',
-        min: minValue.toStringAsFixed(2),
-        max: maxValue.toStringAsFixed(2),
+        min: minValue.toString(),
+        max: maxValue.toString(),
         other: otherValue,
         last7DaysMin: last7DaysMin,
         last7DaysMax: last7DaysMax,
@@ -91,16 +87,14 @@ class SensorTileNew extends StatelessWidget {
       );
     }
 
-    // Rainfall
-    else if (normalizedTitle.contains('rain fall') ||
-        normalizedTitle.contains('rainfall')) {
-      sensorContent = RainfallCard(
+    if (normalizedTitle.contains('rain fall')) {
+      return RainfallCard(
         icon: icon,
-        rainfallValue: value.toStringAsFixed(2),
+        rainfallValue: value.toString(),
         forecastText: '',
         description: '',
-        min: minValue.toStringAsFixed(2),
-        max: maxValue.toStringAsFixed(2),
+        min: minValue.toString(),
+        max: maxValue.toString(),
         other: otherValue,
         last7DaysMin: last7DaysMin,
         last7DaysMax: last7DaysMax,
@@ -111,140 +105,146 @@ class SensorTileNew extends StatelessWidget {
       );
     }
 
-    // Wind Direction
-    else if (normalizedTitle.contains('wind direction')) {
-      sensorContent = WindCard(
+    if (normalizedTitle.contains('wind direction')) {
+      return WindCard(
         icon: icon,
-        directionAngle: value, statusCode: statusCode,
-
-
+        directionAngle: value,
+        statusCode: statusCode,
       );
     }
 
-    // Normal Sensors
-    else {
-      sensorContent = _buildNormalSensorCard();
-    }
+    final bool isLeafWetness = normalizedTitle.contains('leaf wetness');
+    final String leafStatusText = isLeafWetness ? getLeafWetnessStatus(value) : '';
+    final Color leafStatusColor = isLeafWetness ? getLeafWetnessStatusColor(value) : Colors.transparent;
 
-    // SAME HEIGHT FOR ALL SENSOR CARDS
+    final String normalAlertText = statusCode == 255 ? 'Normal' : 'Alert';
+    final Color normalAlertColor = _sensorStatusColor(statusCode);
+
     return SizedBox(
+      height: 430,
       width: double.infinity,
-      height: sensorCardHeight,
-      child: sensorContent,
-    );
-  }
-
-  Widget _buildNormalSensorCard() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade100,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(
-                icon,
-                size: 21,
-                color: Colors.black87,
-              ),
-            ),
-
-            const SizedBox(width: 10),
-
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w100,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  icon,
+                  size: 21,
+                  color: Colors.black87,
                 ),
               ),
-            ),
-
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 6,
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w100,
+                  ),
+                ),
               ),
-              decoration: BoxDecoration(
-                color: _sensorStatusColor(statusCode),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                statusCode == 255 ? 'Normal' : 'Alert',
-                style: const TextStyle(
-                  color: Colors.white,
+            ],
+          ),
+          Row(
+            children: [
+              const SizedBox(width: 48),
+              Text(
+                normalAlertText,
+                style: TextStyle(
+                  color: normalAlertColor,
                   fontSize: 11,
-                  fontWeight: FontWeight.w100,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          if (!isLeafWetness)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  value.toStringAsFixed(2),
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                    height: 1,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    unit,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.grey.shade600,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
 
-        const SizedBox(height: 18),
-
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
+          if (isLeafWetness) ...[
             Text(
-              value.toStringAsFixed(2),
-              style: const TextStyle(
-                fontSize: 30,
+              leafStatusText,
+              style: TextStyle(
+                fontSize: 26,
                 fontWeight: FontWeight.bold,
+                color: leafStatusColor,
                 height: 1,
               ),
             ),
-
-            const SizedBox(width: 5),
-
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text(
-                unit,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Colors.grey.shade600,
+            if (wetHours != null && wetHours!.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Wet Duration: $wetHours hrs',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey,
                 ),
               ),
-            ),
+            ],
           ],
-        ),
 
-        // Push period cards to bottom
-        const Spacer(),
+          const SizedBox(height: 14),
 
-        SensorPeriodCard(
-          title: 'Current Day',
-          minValue: minValue.toStringAsFixed(2),
-          maxValue: maxValue.toStringAsFixed(2),
-          averageValue: otherValue,
-        ),
+          SensorPeriodCardCurrent(
+            title: 'Current Day',
+            minValue: isLeafWetness ? getLeafWetnessStatus(minValue) : minValue.toString(),
+            maxValue: isLeafWetness ? getLeafWetnessStatus(maxValue) : maxValue.toString(),
+            averageValue: isLeafWetness ? getLeafWetnessStatus(double.tryParse(otherValue) ?? otherValue) : otherValue,
+          ),
+          const SizedBox(height: 8),
 
-        const SizedBox(height: 10),
+          SensorPeriodCard(
+            title: 'Last 7 Days',
+            minValue: isLeafWetness ? getLeafWetnessStatus(last7DaysMin) : last7DaysMin.toString(),
+            maxValue: isLeafWetness ? getLeafWetnessStatus(last7DaysMax) : last7DaysMax.toString(),
+            averageValue: isLeafWetness ? getLeafWetnessStatus(last7DaysAverage) : last7DaysAverage.toString(),
+          ),
+          const SizedBox(height: 8),
 
-        SensorPeriodCard(
-          title: 'Last 7 Days',
-          minValue: last7DaysMin.toStringAsFixed(2),
-          maxValue: last7DaysMax.toStringAsFixed(2),
-          averageValue: last7DaysAverage.toStringAsFixed(2),
-        ),
-
-        const SizedBox(height: 10),
-
-        SensorPeriodCard(
-          title: 'Last Month',
-          minValue: last30DaysMin.toStringAsFixed(2),
-          maxValue: last30DaysMax.toStringAsFixed(2),
-          averageValue: last30DaysAverage.toStringAsFixed(2),
-        ),
-      ],
+          SensorPeriodCard(
+            title: 'Last Month',
+            minValue: isLeafWetness ? getLeafWetnessStatus(last30DaysMin) : last30DaysMin.toString(),
+            maxValue: isLeafWetness ? getLeafWetnessStatus(last30DaysMax) : last30DaysMax.toString(),
+            averageValue: isLeafWetness ? getLeafWetnessStatus(last30DaysAverage) : last30DaysAverage.toString(),
+          ),
+        ],
+      ),
     );
   }
 }

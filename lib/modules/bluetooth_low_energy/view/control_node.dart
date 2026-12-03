@@ -86,13 +86,20 @@ class _ControlNodeState extends State<ControlNode> {
     var controller = versionList[0];
     var boot = versionList[1];
     var interFaceVersion = versionList.length > 2 ? versionList[2] : "0.0.0";
-    return Row(
+    String? lora1 = bleService.nodeDataFromHw['LORA1'];
+    String? lora2 = bleService.nodeDataFromHw['LORA2'];
+    return Wrap(
       spacing: 20,
+      runSpacing: 10,
       children: [
         if(!bleService.nodeDataFromServer['hardwareLoraModel'].contains(bleService.nodeDataFromHw['MID']))
-          Expanded(child: versionWidget(color: const Color(0xffEB7C17), title: 'Controller Version $controller')),
-        Expanded(child: versionWidget(color: const Color(0xff005C8E), title: 'Boot Version $boot')),
-        Expanded(child: versionWidget(color: const Color(0xffE0070A), title: '${bleService.nodeDataFromServer['interface'] ?? (bleService.nodeDataFromServer['hardwareLoraModel'].contains(bleService.nodeDataFromHw['MID']) ? 'LoRa' : '')} Version $interFaceVersion')),
+          versionWidget(color: const Color(0xffEB7C17), title: 'Controller Version $controller'),
+        versionWidget(color: const Color(0xff005C8E), title: 'Boot Version $boot'),
+        versionWidget(color: const Color(0xffE0070A), title: '${bleService.nodeDataFromServer['interface'] ?? (bleService.nodeDataFromServer['hardwareLoraModel'].contains(bleService.nodeDataFromHw['MID']) ? 'LoRa' : '')} Version $interFaceVersion'),
+        if(bleService.nodeDataFromHw.containsKey('LORA1'))
+          versionWidget(color: const Color(0xffEB7C17), title: 'LoRa 1 Version $lora1'),
+        if(bleService.nodeDataFromHw.containsKey('LORA2'))
+          versionWidget(color: const Color(0xffAA7C17), title: 'LoRa 2 Version $lora2'),
       ],
     );
   }
@@ -105,9 +112,7 @@ class _ControlNodeState extends State<ControlNode> {
         border: Border.all(width: 1, color: color),
         color: color.withValues(alpha: 0.1)
       ),
-      child: Center(
-        child: Text(title, style: TextStyle(color: color), textAlign: TextAlign.center,),
-      ),
+      child: Text(title, style: TextStyle(color: color), textAlign: TextAlign.center,),
     );
   }
 
@@ -300,7 +305,7 @@ class _ControlNodeState extends State<ControlNode> {
         children: [
           CircleAvatar(
             backgroundColor: Theme.of(context).primaryColor,
-            child: Text(title.split('')[0].toUpperCase(),style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),),
+            child: Text(title.split('')[0].toUpperCase(),style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),),
           ),
           Column(
             spacing: 10,
@@ -341,6 +346,31 @@ class _ControlNodeState extends State<ControlNode> {
               commonParameterWidget(title: 'Mfr Date', value: bleService.nodeDataFromHw['MFD']),
             if(bleService.nodeDataFromHw.containsKey('REP'))
               commonParameterWidget(title: 'Repeater', value: bleService.nodeDataFromHw['REP'] == '1' ? 'ON' : 'OFF'),
+            if(bleService.nodeDataFromHw.containsKey('SOL'))
+              commonParameterWidget(title: 'Solar', value: bleService.nodeDataFromHw['SOL']),
+            if(bleService.nodeDataFromHw.containsKey('STM'))
+              commonParameterWidget(title: 'Soil Temp.', value: bleService.nodeDataFromHw['STM']),
+            if(bleService.nodeDataFromHw.containsKey('CO2'))
+              commonParameterWidget(title: 'CO2', value: bleService.nodeDataFromHw['CO2']),
+            if(bleService.nodeDataFromHw.containsKey('HUM'))
+              commonParameterWidget(title: 'Humidity', value: bleService.nodeDataFromHw['HUM']),
+            if(bleService.nodeDataFromHw.containsKey('TEM'))
+              commonParameterWidget(title: 'Temperature', value: bleService.nodeDataFromHw['TEM']),
+            if(bleService.nodeDataFromHw.containsKey('LDR'))
+              commonParameterWidget(title: 'LDR', value: bleService.nodeDataFromHw['LDR']),
+            if(bleService.nodeDataFromHw.containsKey('LUX'))
+              commonParameterWidget(title: 'LUX', value: bleService.nodeDataFromHw['LUX']),
+            if(bleService.nodeDataFromHw.containsKey('WDR'))
+              commonParameterWidget(title: 'Wind Direction', value: bleService.nodeDataFromHw['WDR']),
+            if(bleService.nodeDataFromHw.containsKey('WSD'))
+              commonParameterWidget(title: 'Wind Speed', value: bleService.nodeDataFromHw['WSD']),
+            if(bleService.nodeDataFromHw.containsKey('RFL'))
+              commonParameterWidget(title: 'Rain Fall', value: bleService.nodeDataFromHw['RFL']),
+            if(bleService.nodeDataFromHw.containsKey('LFW'))
+              commonParameterWidget(title: 'Leaf Wetness', value: bleService.nodeDataFromHw['LFW']),
+            if(bleService.nodeDataFromHw.containsKey('MOS'))
+              for(var ms = 0;ms < bleService.nodeDataFromHw['MOS'].split(',').length;ms++)
+                commonParameterWidget(title: 'Moisture ${ms + 1}', value: bleService.nodeDataFromHw['MOS'].split(',')[ms]),
             commonParameterWidget(title: 'Interface', value: bleService.nodeDataFromServer['interface']),
           ],
         )
@@ -349,7 +379,6 @@ class _ControlNodeState extends State<ControlNode> {
   }
 
   Widget analogDetailsWidget(){
-    print("bleService.nodeDataFromServer : ${bleService.nodeDataFromServer}");
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
