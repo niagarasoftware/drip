@@ -26,8 +26,11 @@ Widget buildConditionCard(
             onNameChanged: (newName) => vm.updateConditionName(index, newName),
           ),
           const Divider(height: 0),
+
+
           ConditionTypeSelector(
             selectedType: vm.clData.cnLibrary.condition[index].type,
+            showTankValve: vm.clData.defaultData.tankValves.isNotEmpty,
             onTypeChanged: (value) => vm.conTypeOnChange(value, index),
           ),
           const Divider(height: 0),
