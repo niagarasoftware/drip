@@ -175,8 +175,8 @@ class PumpWidget extends StatelessWidget {
 
             if (int.tryParse(pump.reason) case final reason? when reason > 0 && reason != 31)
               Positioned(
-                top: 1,
-                left: 37.5,
+                top: 27,
+                left: 3,
                 child: Tooltip(
                   message: getContentByCode(reason),
                   textStyle: const TextStyle(color: Colors.black54),

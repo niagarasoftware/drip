@@ -108,10 +108,6 @@ class AppConstants {
   static const String mobileSandFilterNotON = "ms_dp_filter_y.png";
   static const String mobileSandFilterNotOFF = "ms_dp_filter_r.png";
 
-  static const String boosterPumpOFF = "dp_frt_booster_pump.png";
-  static const String boosterPumpON = "dp_frt_booster_pump_g.gif";
-  static const String boosterPumpNotON = "dp_frt_booster_pump_y.png";
-  static const String boosterPumpNotOFF = "dp_frt_booster_pump_r.png";
 
   static const String soilMoistureSensor = "moisture_sensor.png";
   static const String pressureSensor = "pressure_sensor.png";
@@ -131,39 +127,6 @@ class AppConstants {
   static const String mainValveLLP= "main_valve_llp.png";
   static const String mainValveLP= "main_valve_lp.png";
 
-  static const String valveOFF = "valve_gray.png";
-  static const String valveRunning = "valve_green.png";
-  static const String valveCompleted= "valve_blue.png";
-  static const String valveNotON = "valve_orange.png";
-  static const String valveNotOFF = "valve_red.png";
-  static const String valvePending = "valve_yellow.png";
-  static const String valveHLP = "valve_hlp.png";
-  static const String valveHP = "valve_hp.png";
-  static const String valveLLP= "valve_llp.png";
-  static const String valveLP = "valve_lp.png";
-
-
-  static const String valveLjOFF = "valve_gray_lj.png";
-  static const String valveLjRunning = "valve_green_lj.png";
-  static const String valveLjCompleted= "valve_blue_lj.png";
-  static const String valveLjNotON = "valve_orange_lj.png";
-  static const String valveLjNotOFF = "valve_red_lj.png";
-  static const String valveLjPending = "valve_yellow_lj.png";
-  static const String valveLjHLP = "valve_lj_hlp.png";
-  static const String valveLjHP= "valve_lj_hp.png";
-  static const String valveLjLLP= "valve_lj_llp.png";
-  static const String valveLjLP = "valve_lj_lp.png";
-
-  static const String valveCwsOFF = "valve_gray_cws.png";
-  static const String valveCwsRunning = "valve_green_cws.png";
-  static const String valveCwsCompleted = "valve_blue_cws.png";
-  static const String valveCwsNotON = "valve_orange_cws.png";
-  static const String valveCwsNotOFF = "valve_red_cws.png";
-  static const String valveCwsPending = "valve_yellow_cws.png";
-  static const String valveCwsHLP = "valve_cws_hlp.png";
-  static const String valveCwsHP = "valve_cws_hp.png";
-  static const String valveCwsLLP= "valve_cws_llp.png";
-  static const String valveCwsLP = "valve_cws_lp.png";
 
   static const String lightOFF = "light_gray.png";
   static const String lightON = "light_yellow.png";
@@ -304,8 +267,6 @@ class AppConstants {
       case 'mobile filter':
         imagePathFinal = _getMobileFilterImagePath(keyTwo, int.parse(keyThree));
         break;
-      case 'booster':
-        imagePathFinal = _getBoosterImagePath(keyTwo);
       case 'sensor':
         imagePathFinal = _getSensorImagePath(keyThree);
         break;
@@ -314,15 +275,6 @@ class AppConstants {
         break;
       case 'main_valve':
         imagePathFinal = _getMainValveImagePath(keyTwo);
-      case 'valve':
-        imagePathFinal = _getValveImagePath(keyTwo, cpr);
-        break;
-      case 'valve_lj':
-        imagePathFinal = _getValveLjImagePath(keyTwo, cpr);
-        break;
-      case 'valve_cws':
-        imagePathFinal = _getValveCWSImagePath(keyTwo, cpr);
-        break;
       case 'light':
         imagePathFinal = _getLightImagePath(keyTwo);
         break;
@@ -588,20 +540,6 @@ class AppConstants {
 
   }
 
-  static String _getBoosterImagePath(int status) {
-    switch (status) {
-      case 0:
-        return boosterPumpOFF;
-      case 1:
-        return boosterPumpON;
-      case 2:
-        return boosterPumpNotON;
-      case 3:
-        return boosterPumpNotOFF;
-      default:
-        return '';
-    }
-  }
 
 
   static String _getSensorImagePath(String type) {
@@ -648,92 +586,6 @@ class AppConstants {
         return mainValveLLP;
       case 7:
         return mainValveLP;
-      default:
-        return '';
-    }
-  }
-
-
-  static String _getValveImagePath(int status, cPer) {
-    switch (status) {
-      case 0:
-        if (cPer == 100) {
-          return valveCompleted;
-        }else if (cPer > 0 && cPer < 100) {
-          return valvePending;
-        }
-        return valveOFF;
-      case 1:
-        return valveRunning;
-      case 2:
-        return valveNotON;
-      case 3:
-        return valveNotOFF;
-      case 4:
-        return valveHLP;
-      case 5:
-        return valveHP;
-      case 6:
-        return valveLLP;
-      case 7:
-        return valveLP;
-      default:
-        return '';
-    }
-  }
-
-
-  static String _getValveLjImagePath(int status, int cPer) {
-    switch (status) {
-      case 0:
-        if (cPer == 100) {
-          return valveLjCompleted;
-        }else if (cPer > 0 && cPer < 100) {
-          return valveLjPending;
-        }
-        return valveLjOFF;
-      case 1:
-        return valveLjRunning;
-      case 2:
-        return valveLjNotON;
-      case 3:
-        return valveLjNotOFF;
-      case 4:
-        return valveLjHLP;
-      case 5:
-        return valveLjHP;
-      case 6:
-        return valveLjLLP;
-      case 7:
-        return valveLjLP;
-      default:
-        return '';
-    }
-  }
-
-  static String _getValveCWSImagePath(int status, int cPer) {
-    switch (status) {
-      case 0 :
-        if (cPer == 100) {
-          return valveCwsCompleted;
-        }else if (cPer > 0 && cPer < 100) {
-          return valveCwsPending;
-        }
-        return valveCwsOFF;
-      case 1:
-        return valveCwsRunning;
-      case 2:
-        return valveCwsNotON;
-      case 3:
-        return valveCwsNotOFF;
-      case 4:
-        return valveCwsHLP;
-      case 5:
-        return valveCwsHP;
-      case 6:
-        return valveCwsLLP;
-      case 7:
-        return valveCwsLP;
       default:
         return '';
     }
