@@ -56,9 +56,9 @@ class FertTankSystemWidget extends StatelessWidget {
 
   // mobile-only constants
   static const double injGapMobile = 18;
-  static const double valveColW = 56; // mobile valve column width (was colW = 76)
-  static const double mainColW = 56; // mobile main source/pump column width (was colW = 76)
-  static const double tankColW = 56; // mobile tank column width (was colW = 76)
+  static const double valveColW = 56;
+  static const double mainColW = 56;
+  static const double tankColW = 56;
 
   // horizontal (web) layout constants
   static const double hGap = 16;
@@ -122,8 +122,7 @@ class FertTankSystemWidget extends StatelessWidget {
     }
     final injSNos = injNames.keys.toList()..sort();
     final injEnd = injSNos.isEmpty ? lastEnd : maxCx + 24;
-    final right =
-        math.max(lastEnd, injSNos.isEmpty ? 0.0 : injEnd + 28) + 6;
+    final right = math.max(lastEnd, injSNos.isEmpty ? 0.0 : injEnd + 28) + 6;
     final h = injSNos.isEmpty
         ? rowH
         : math.max(rowH, injTop + (injSNos.length - 1) * injRowGap + 14);
@@ -170,7 +169,8 @@ class FertTankSystemWidget extends StatelessWidget {
     }
     if (cur.isNotEmpty) rows.add(_makeRow(cur, y));
 
-    final width = rows.isEmpty ? collectorX + 6
+    final width = rows.isEmpty
+        ? collectorX + 6
         : rows.map((r) => r.right).reduce(math.max);
     final bottom = rows.isEmpty ? 0.0 : rows.last.y + rows.last.h;
     final height = math.max(mains.length * rowH, bottom);
@@ -190,7 +190,8 @@ class FertTankSystemWidget extends StatelessWidget {
     final mains = system.mainSources;
     final c = <Widget>[];
 
-    c.add(Positioned(left: 0, top: capTop, child: _caption('FERT MAIN SOURCE')));
+    c.add(Positioned(
+        left: 0, top: capTop, child: _caption('FERT MAIN SOURCE')));
     if (L.rows.isNotEmpty) {
       c.add(Positioned(
           left: L.rows.first.units.first.start + connW,
@@ -446,7 +447,6 @@ class FertTankSystemWidget extends StatelessWidget {
         child: unflip(_tankBox(t, cw: tankColW)),
       ));
 
-
       if (t.outletValves.isEmpty) continue;
 
       final tx = tankCx + boxHalf + lineGap;
@@ -661,7 +661,6 @@ class FertTankSystemWidget extends StatelessWidget {
         unflipContent ? Transform.flip(flipX: true, child: w) : w;
 
     final src = m.source;
-    final level = src.level.isNotEmpty ? src.level.first.value : '-';
     final w = cw + m.pumps.length * (connW + cw);
 
     final children = <Widget>[
@@ -670,18 +669,10 @@ class FertTankSystemWidget extends StatelessWidget {
         top: 0,
         width: cw,
         child: uf(
-          _box(
-            icon: Image.asset(
-              'assets/png/fertilizer_tank_grey.png',
-              width: 35,
-              height: 35,
-              fit: BoxFit.contain,
-            ),
-            color: Colors.white,
-            border: Colors.white,
-            iconColor: Colors.white,
+          _levelBox(
             name: src.name,
-            sub: level == '-' ? null : 'L: $level',
+            pct: _parseLevel(
+                src.level.isNotEmpty ? src.level.first.value : null),
             labelW: cw - 6,
           ),
         ),
@@ -755,29 +746,89 @@ class FertTankSystemWidget extends StatelessWidget {
     );
   }
 
+  // ------------------------------------------------------------
+  // Tank with level
+  // ------------------------------------------------------------
   Widget _tankBox(FertTank t, {double cw = colW}) {
-    final level =
-    t.source.level.isNotEmpty
-        ? t.source.level.first.value
-        : '-';
+    final raw = t.source.level.isNotEmpty ? t.source.level.first.value : null;
+    return _levelBox(name: t.name, pct: _parseLevel(raw), labelW: cw - 6);
+  }
 
-    return _box(
-      icon: Image.asset(
-        'assets/png/fertilizer_tank_grey.png',
-        width: 35,
-        height: 35,
-        fit: BoxFit.contain,
+  /// "38", "38.0", "38%" -> 38.0   (null if missing / not a number)
+  double? _parseLevel(dynamic raw) {
+    if (raw == null) return null;
+    final d = double.tryParse(raw.toString().replaceAll('%', '').trim());
+    return d?.clamp(0, 100).toDouble();
+  }
+
+  /// Tank-shaped level indicator: steel body, yellow liquid, % in the middle.
+  Widget _levelTank(double? pct) {
+    return SizedBox(
+      width: 46,
+      height: 40,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: pct ?? 0),
+        duration: const Duration(milliseconds: 700),
+        curve: Curves.easeOutCubic,
+        builder: (_, v, __) => Stack(
+          children: [
+            Positioned.fill(
+              child: CustomPaint(
+                  painter: _TankPainter(pct == null ? null : v)),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: 5, // keep text on the body, above the legs
+              child: Center(
+                child: Text(
+                  pct == null ? '-' : '${pct.round()}%',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF3F2A06),
+                    shadows: [
+                      Shadow(color: Colors.white, blurRadius: 3),
+                      Shadow(color: Colors.white, blurRadius: 3),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-      color: Colors.white,
-      border: Colors.white,
-      iconColor: Colors.white,
-      name: t.name,
-      sub: level == '-' ? null : 'L: $level',
-      labelW: cw - 6,
     );
   }
 
+  Widget _levelBox({
+    required String name,
+    required double? pct,
+    double labelW = colW - 6,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _levelTank(pct),
+        const SizedBox(height: 2),
+        SizedBox(
+          width: labelW,
+          child: Text(
+            name,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
 
+  // ------------------------------------------------------------
+  // Valves
+  // ------------------------------------------------------------
   Widget _valveChip(BuildContext context, TankValveModel v,
       {bool isInlet = false,
         bool reverseIcon = false,
@@ -884,9 +935,8 @@ class FertTankSystemWidget extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 9,
-                  color: statusColor == Colors.yellow
-                      ? Colors.black87
-                      : statusColor,
+                  color:
+                  statusColor == Colors.yellow ? Colors.black87 : statusColor,
                   fontWeight: isInlet ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
@@ -896,67 +946,105 @@ class FertTankSystemWidget extends StatelessWidget {
       },
     );
   }
+}
 
-  Widget _box({
-    required dynamic icon,
-    required Color color,
-    required Color border,
-    required Color iconColor,
-    required String name,
-    String? sub,
-    double labelW = colW - 6,
-  }) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 46,
-          height: 40,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: border, width: 1),
-          ),
+// ---------- tank drawing ----------
+/// Draws a small vertical tank with a yellow liquid level.
+class _TankPainter extends CustomPainter {
+  final double? pct; // 0..100, null = no reading
+  _TankPainter(this.pct);
 
-          child: Center(
-            child: icon is Widget
-                ? icon
-                : icon is IconData
-                ? Icon(
-              icon,
-              size: 22,
-              color: iconColor,
-            )
-                : icon is FaIconData
-                ? FaIcon(
-              icon,
-              size: 22,
-              color: iconColor,
-            )
-                : const Icon(
-              Icons.help_outline,
-              size: 22,
-              color: Colors.grey,
-            ),
-          ),
+  @override
+  void paint(Canvas canvas, Size size) {
+    const bodyW = 30.0;
+    final left = (size.width - bodyW) / 2;
+    final right = left + bodyW;
+    const top = 1.0;
+    final bottom = size.height - 5; // room for legs
+    final cx = (left + right) / 2;
 
-        ),
-        const SizedBox(height: 2),
-        SizedBox(
-          width: labelW,
-          child: Text(
-            name,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
-          ),
-        ),
-        if (sub != null)
-          Text(sub, style: const TextStyle(fontSize: 9, color: Colors.black54)),
-      ],
+    final body = RRect.fromLTRBR(
+        left, top, right, bottom, const Radius.elliptical(15, 5));
+
+    // legs
+    final leg = Paint()
+      ..color = const Color(0xFF94A3B8)
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+        Offset(left + 5, bottom - 1), Offset(left + 4, size.height - 1), leg);
+    canvas.drawLine(
+        Offset(right - 5, bottom - 1), Offset(right - 4, size.height - 1), leg);
+
+    // steel shell
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [
+            Color(0xFFCBD5E1),
+            Color(0xFFF8FAFC),
+            Color(0xFFE2E8F0),
+            Color(0xFFA8B3C2),
+          ],
+          stops: [0, .35, .7, 1],
+        ).createShader(body.outerRect),
+    );
+
+    // yellow liquid
+    final f = ((pct ?? 0) / 100).clamp(0.0, 1.0);
+    if (f > 0) {
+      canvas.save();
+      canvas.clipRRect(body);
+      final ly = bottom - (bottom - top) * f;
+      final liquid = Rect.fromLTRB(left, ly, right, bottom);
+      canvas.drawRect(
+        liquid,
+        Paint()
+          ..shader = const LinearGradient(
+            colors: [
+              Color(0xFFF59E0B),
+              Color(0xFFFDE68A),
+              Color(0xFFFBBF24),
+              Color(0xFFD97706),
+            ],
+            stops: [0, .35, .7, 1],
+          ).createShader(liquid),
+      );
+      // liquid surface (3D look)
+      if (f < 0.97) {
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset(cx, ly), width: bodyW, height: 4),
+          Paint()..color = const Color(0xFFFEF3C7),
+        );
+      }
+      canvas.restore();
+    }
+
+    // top dome shine
+    canvas.drawArc(
+      Rect.fromLTRB(left + 3, top + 1, right - 3, top + 9),
+      math.pi * 1.1,
+      math.pi * 0.8,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.9),
+    );
+
+    // outline
+    canvas.drawRRect(
+      body,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = const Color(0xFF64748B),
     );
   }
+
+  @override
+  bool shouldRepaint(covariant _TankPainter old) => old.pct != pct;
 }
 
 // ---------- vertical (mobile) helper ----------

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
+import 'package:oro_drip_irrigation/Screens/planning/weather/model/weather_model.dart';
 
 const _ink = Color(0xFF142238);
 const _muted = Color(0xFF64748B);
@@ -126,6 +127,7 @@ class ReusableSensorCard extends StatelessWidget {
   final IconData icon;
   final Color accent;
   final bool isWindDirection;
+  final String? wetHours;
   final VoidCallback? onWeekTap, onMonthTap, onCurrentTap;
 
   const ReusableSensorCard({
@@ -134,6 +136,7 @@ class ReusableSensorCard extends StatelessWidget {
     required this.statusCode, required this.todayMin, required this.todayMax,
     required this.todayAverage, required this.weekAverage, required this.monthAverage,
     required this.icon, required this.accent, this.isWindDirection = false,
+    this.wetHours,
     this.onWeekTap, this.onMonthTap, this.onCurrentTap,
   });
 
@@ -141,26 +144,9 @@ class ReusableSensorCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final normalizedTitle = title.toLowerCase();
     final bool isLeafWetness = normalizedTitle.contains('leaf wetness');
-    final String leafStatusText;
-    final Color leafStatusColor;
-    if (isLeafWetness) {
-      if (value < 10) {
-        leafStatusText = 'Dry';
-        leafStatusColor = Colors.red.shade700;
-      } else if (value > 10 && value < 30) {
-        leafStatusText = 'Slightly Wet';
-        leafStatusColor = Colors.orange.shade700;
-      } else if (value > 30) {
-        leafStatusText = 'Wet';
-        leafStatusColor = Colors.green.shade700;
-      } else {
-        leafStatusText = '';
-        leafStatusColor = Colors.transparent;
-      }
-    } else {
-      leafStatusText = '';
-      leafStatusColor = Colors.transparent;
-    }
+    final String leafStatusText = isLeafWetness ? getLeafWetnessStatus(value) : '';
+    final Color leafStatusColor = isLeafWetness ? getLeafWetnessStatusColor(value) : Colors.transparent;
+    final bool showLeafStatus = isLeafWetness;
 
     final cardContent = Container(
       padding: const EdgeInsets.all(14),
@@ -194,34 +180,45 @@ class ReusableSensorCard extends StatelessWidget {
             ])),
           ])
         else
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+    if (!isLeafWetness) ...[Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Flexible(child: Text(value.toStringAsFixed(2), maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w800, color: _ink))),
             const SizedBox(width: 6),
             Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(unit,
               style: const TextStyle(fontSize: 14, color: _muted))),
-            const SizedBox(width: 10),
-            if (isLeafWetness) ...[
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.only(bottom: 4),
-                decoration: BoxDecoration(
-                  color: leafStatusColor.withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '  $leafStatusText  ',
-                  style: TextStyle(
-                    color: leafStatusColor,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
+          ]),],
+        if (isLeafWetness) ...[
+          if (showLeafStatus) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: leafStatusColor.withOpacity(0.15),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                'Leaf Status:  $leafStatusText',
+                style: TextStyle(
+                  color: leafStatusColor,
+                  fontSize: 10,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-            ],
-          ]),
-
+            ),
+          ],
+          if (wetHours != null && wetHours!.trim().isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Wet Duration: $wetHours hrs',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: _muted,
+              ),
+            ),
+          ],
+        ],
         const SizedBox(height: 12),
         if (!isWindDirection) ...[
           SensorDailyStats(min: todayMin, max: todayMax, average: todayAverage, onTap: onCurrentTap),

@@ -69,17 +69,17 @@ class AppConstants {
   static const String pumpNotOFF = "dp_irr_pump_r.png";
 
   static const String frtPumpOFF = "dp_pump.png";
-  static const String frtPumpON = "dp_pump_green.gif";
+  static const String frtPumpON = "dp_pump_green.png";
   static const String frtPumpNotON = "dp_pump_orange.png";
   static const String frtPumpNotOFF = "dp_pump_red.png";
 
   static const String frtValveOFF = "valve_grey_wol.png";
-  static const String frtValveON = "valve_green_wol.gif";
+  static const String frtValveON = "valve_green_wol.png";
   static const String frtValveNotON = "valve_orange_wol.png";
   static const String frtValveNotOFF = "valve_red_wol.png";
 
   static const String frtBoosterOFF = "booster_pump.png";
-  static const String frtBoosterON = "booster_pump_g.gif";
+  static const String frtBoosterON = "booster_pump_g.png";
   static const String frtBoosterNotON = "booster_pump_o.png";
   static const String frtBoosterNotOFF = "booster_pump_r.png";
 
@@ -1037,8 +1037,21 @@ class AppConstants {
   static List<int> singlePhasePumpPlusModel = [69, 70, 71];
   static List<int> singlePhaseShineModel = [96, 97, 98, 99];
   static List<int> singlePhaseElitePlusModel = [100, 101];
+  static List<int> shineAndEliteModelList = [
+    ...shine2V,
+    ...shine4V,
+    ...elite10V,
+    ...singlePhaseShineModel,
+    ...singlePhaseElitePlusModel,
+  ];
   static List<int> singlePhaseEcoGemModel = [102, 103, 104, 105];
   static List<int> singlePhaseEcoGemPlusModel = [106, 107, 108, 109];
+  static List<int> singlePhaseNovaEliteShine = [
+    ...singlePhaseShineModel,
+    ...singlePhaseElitePlusModel,
+    ...singlePhaseEcoGemModel,
+    ...singlePhaseEcoGemPlusModel,
+  ];
   static List<int> pumpPlusModelList = [8, 9, 10, ...wlcModelList, ...aquaculturePumpModelList];
   static List<int> wlcModelList = [76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88];
   static List<int> wlc1010sdModelList = [87, ];

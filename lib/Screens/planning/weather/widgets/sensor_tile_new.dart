@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:oro_drip_irrigation/Screens/planning/weather/widgets/periodicCard.dart';
 import 'package:oro_drip_irrigation/Screens/planning/weather/widgets/periodicCardCurrent.dart';
+import 'package:oro_drip_irrigation/Screens/planning/weather/model/weather_model.dart';
 
 import '../weather_co2_card.dart';
 import '../weather_rainfall_card.dart';
@@ -32,6 +33,7 @@ class SensorTileNew extends StatelessWidget {
   final double minValue;
   final double maxValue;
   final String otherValue;
+  final String? wetHours;
 
   // 7-day values
   final double last7DaysMin;
@@ -53,6 +55,7 @@ class SensorTileNew extends StatelessWidget {
     required this.minValue,
     required this.maxValue,
     required this.otherValue,
+    this.wetHours,
     required this.last7DaysMin,
     required this.last7DaysMax,
     required this.last7DaysAverage,
@@ -110,28 +113,10 @@ class SensorTileNew extends StatelessWidget {
       );
     }
 
-    final bool isLeafWetness = normalizedTitle.contains('leaf');
-    final String leafStatusText;
-    final Color leafStatusColor;
+    final bool isLeafWetness = normalizedTitle.contains('leaf wetness');
+    final String leafStatusText = isLeafWetness ? getLeafWetnessStatus(value) : '';
+    final Color leafStatusColor = isLeafWetness ? getLeafWetnessStatusColor(value) : Colors.transparent;
 
-    if (isLeafWetness) {
-      if (value < 10) {
-        leafStatusText = 'Dry';
-        leafStatusColor = Colors.red.shade700;
-      } else if (value > 10 && value < 30) {
-        leafStatusText = 'Slightly Wet';
-        leafStatusColor = Colors.orange.shade700;
-      } else if (value > 30) {
-        leafStatusText = 'Wet';
-        leafStatusColor = Colors.green.shade700;
-      } else {
-        leafStatusText = '';
-        leafStatusColor = Colors.transparent;
-      }
-    } else {
-      leafStatusText = '';
-      leafStatusColor = Colors.transparent;
-    }
     final String normalAlertText = statusCode == 255 ? 'Normal' : 'Alert';
     final Color normalAlertColor = _sensorStatusColor(statusCode);
 
@@ -184,78 +169,79 @@ class SensorTileNew extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                value.toStringAsFixed(2),
-                style: const TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
-                  height: 1,
-                ),
-              ),
-              const SizedBox(width: 5),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2),
-                child: Text(
-                  unit,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.grey.shade600,
+          if (!isLeafWetness)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  value.toStringAsFixed(2),
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                    height: 1,
                   ),
                 ),
-              ),
-              if (isLeafWetness) ...[
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: leafStatusColor.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '  $leafStatusText  ',
-                      style: TextStyle(
-                        color: leafStatusColor,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
+                const SizedBox(width: 5),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    unit,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.grey.shade600,
                     ),
                   ),
                 ),
               ],
+            ),
+
+          if (isLeafWetness) ...[
+            Text(
+              leafStatusText,
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.bold,
+                color: leafStatusColor,
+                height: 1,
+              ),
+            ),
+            if (wetHours != null && wetHours!.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Wet Duration: $wetHours hrs',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey,
+                ),
+              ),
             ],
-          ),
-
-
+          ],
 
           const SizedBox(height: 14),
 
           SensorPeriodCardCurrent(
             title: 'Current Day',
-            minValue: minValue.toString(),
-            maxValue: maxValue.toString(),
-            averageValue: otherValue,
+            minValue: isLeafWetness ? getLeafWetnessStatus(minValue) : minValue.toString(),
+            maxValue: isLeafWetness ? getLeafWetnessStatus(maxValue) : maxValue.toString(),
+            averageValue: isLeafWetness ? getLeafWetnessStatus(double.tryParse(otherValue) ?? otherValue) : otherValue,
           ),
           const SizedBox(height: 8),
 
           SensorPeriodCard(
             title: 'Last 7 Days',
-            minValue: last7DaysMin.toString(),
-            maxValue: last7DaysMax.toString(),
-            averageValue: last7DaysAverage.toString(),
+            minValue: isLeafWetness ? getLeafWetnessStatus(last7DaysMin) : last7DaysMin.toString(),
+            maxValue: isLeafWetness ? getLeafWetnessStatus(last7DaysMax) : last7DaysMax.toString(),
+            averageValue: isLeafWetness ? getLeafWetnessStatus(last7DaysAverage) : last7DaysAverage.toString(),
           ),
           const SizedBox(height: 8),
 
           SensorPeriodCard(
             title: 'Last Month',
-            minValue: last30DaysMin.toString(),
-            maxValue: last30DaysMax.toString(),
-            averageValue: last30DaysAverage.toString(),
+            minValue: isLeafWetness ? getLeafWetnessStatus(last30DaysMin) : last30DaysMin.toString(),
+            maxValue: isLeafWetness ? getLeafWetnessStatus(last30DaysMax) : last30DaysMax.toString(),
+            averageValue: isLeafWetness ? getLeafWetnessStatus(last30DaysAverage) : last30DaysAverage.toString(),
           ),
         ],
       ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/fert_main_source_card.dart';
 import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/fertilizer_site_card.dart';
 import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/filter_site_card.dart';
 import 'package:oro_drip_irrigation/views/customer/stand_alone/widgets/irrigation_line_card.dart';
@@ -292,6 +293,24 @@ class _StandAloneNarrowState extends State<StandAloneNarrow> with SingleTickerPr
   Widget displayLineOrSequence(MasterControllerModel masterData, StandAloneViewModel vm, int ddPosition){
 
     bool isNova = [...AppConstants.ecoGemModelList].contains(masterData.modelId);
+    bool isAerator = [...AppConstants.aquacultureModelList].contains(masterData.modelId);
+
+    if(isAerator) {
+      final aerator = masterData.irrigationLine
+          .expand((line) => line.aeratorSources)
+          .expand((ws) => ws.aeratorPump)
+          .toList();
+
+      final allAerator = aerator.fold<Map<double, PumpModel>>({}, (map, pump) {
+        map[pump.sNo] = pump;
+        return map;
+      }).values.toList();
+
+      return AeratorCard(
+        pumps: allAerator,
+        onChanged: (pump, val) => setState(() => pump.selected = val),
+      );
+    }
 
     final sourcePumps = masterData.irrigationLine
         .expand((line) => line.inletSources)
@@ -341,6 +360,19 @@ class _StandAloneNarrowState extends State<StandAloneNarrow> with SingleTickerPr
       map[mValve.sNo] = mValve;
       return map;
     }).values.toList();
+
+    // NEW fertilizer tank concept: main source pumps + tank valves (deduped)
+    final fertMainSources = <double, FertMainSource>{};
+    final fertTanks = <double, FertTank>{};
+    for (final site in [...cFertilizerSite, ...lFertilizerSite]) {
+      if (!site.hasTankSystem) continue;
+      for (final m in site.tankSystem!.mainSources) {
+        fertMainSources.putIfAbsent(m.source.sNo, () => m);
+      }
+      for (final t in site.tankSystem!.tanks) {
+        fertTanks.putIfAbsent(t.sNo, () => t);
+      }
+    }
 
     return Column(
       children: [
@@ -415,6 +447,15 @@ class _StandAloneNarrowState extends State<StandAloneNarrow> with SingleTickerPr
             );
           }).toList(),
         ) : const SizedBox(),
+
+        FertMainSourceCard(
+          sources: fertMainSources.values.toList(),
+          onChanged: (pump, val) => setState(() => pump.selected = val),
+        ),
+        FertTankValveCard(
+          tanks: fertTanks.values.toList(),
+          onChanged: (valve, val) => setState(() => valve.selected = val),
+        ),
       ],
     );
   }

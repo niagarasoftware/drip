@@ -1,3 +1,39 @@
+import 'package:flutter/material.dart';
+
+String getLeafWetnessStatus(dynamic value) {
+  if (value == null) return 'Dry';
+  final parsedValue = int.tryParse(value.toString().trim());
+  switch (parsedValue) {
+    case 0:
+    case 1:
+      return 'Dry';
+    case 2:
+      return 'Slightly Dry';
+    case 3:
+      return 'Slightly Wet';
+    case 4:
+      return 'Wet';
+    default:
+      return 'Dry';
+  }
+}
+
+Color getLeafWetnessStatusColor(dynamic value) {
+  final status = getLeafWetnessStatus(value);
+  switch (status) {
+    case 'Dry':
+      return Colors.red.shade700;
+    case 'Slightly Dry':
+      return Colors.orange.shade700;
+    case 'Slightly Wet':
+      return Colors.lightGreen.shade700;
+    case 'Wet':
+      return Colors.green.shade700;
+    default:
+      return Colors.grey.shade600;
+  }
+}
+
 class WeatherModelNew {
   final WeatherLive weatherLive;
   final List<WeatherDeviceList> deviceList;
@@ -198,6 +234,7 @@ class LiveSensorValue {
   final double min;
   final double max;
   final double avg;
+  final String? wetHours;
 
   LiveSensorValue({
     required this.sNo,
@@ -206,6 +243,7 @@ class LiveSensorValue {
     required this.min,
     required this.max,
     required this.avg,
+    this.wetHours,
   });
 }
 
@@ -265,6 +303,9 @@ Map<int, List<LiveSensorValue>> parse5101Payload(String raw) {
         max: double.tryParse(fields[4].trim()) ?? 0,
         avg: fields.length > 5
             ? double.tryParse(fields[5].trim()) ?? 0 : 0,
+        wetHours: fields.length > 6 && fields[6].trim().isNotEmpty
+            ? fields[6].trim()
+            : null,
       ));
     }
     if (sensors.isNotEmpty) result[serial] = sensors;
