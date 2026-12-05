@@ -5,6 +5,16 @@ import 'package:flutter/material.dart';
 import 'line_node.dart';
 import 'pipe_painter.dart';
 
+/// Lays the line out as a snake:
+///
+///   row 1:  [A]→[B]→[C]→[D] ─┐
+///   row 2:  ┌─ [H]←[G]←[F]←[E]┘
+///   row 3:  └→ [I]→[J] ...
+///
+/// Even rows run left -> right, odd rows right -> left (tiles reversed,
+/// pipes mirrored – icons and text are NOT mirrored). Each row starts
+/// under the end of the row above and joins it with a short U-turn,
+/// instead of a long pipe back across the screen.
 class PipeLineLayout extends StatelessWidget {
   final List<LineNode> nodes;
   final Animation<double> clock;
@@ -38,16 +48,49 @@ class PipeLineLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rows = _rows();
+    final widths = [
+      for (final r in rows) r.fold<double>(0, (s, n) => s + n.cols * kTileW)
+    ];
+
+    // Each row starts right where the row above ended, so the turn pipe
+    // is short:
+    //  * right-to-left row: its right edge sits under the end of the row
+    //    above (moved left only as far as it has to, to fit)
+    //  * left-to-right row: its left edge sits under the end of the row
+    //    above (moved left only if it would run past maxWidth)
+    final lefts = <double>[];
+    for (int r = 0; r < rows.length; r++) {
+      final used = widths[r];
+      if (r == 0) {
+        lefts.add(0);
+      } else if (r.isOdd) {
+        final prevRight = lefts[r - 1] + widths[r - 1];
+        final right = math.max(prevRight, used);
+        lefts.add(right - used);
+      } else {
+        final prevLeft = lefts[r - 1];
+        lefts.add(math.max(0.0, math.min(prevLeft, maxWidth - used)));
+      }
+    }
+
     return Padding(
       padding: const EdgeInsets.only(left: 14, top: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           for (int r = 0; r < rows.length; r++)
-            _RowWithElbow(
+            _SnakeRow(
               nodes: rows[r],
               clock: clock,
-              isLast: r == rows.length - 1,
+              left: lefts[r],
+              usedW: widths[r],
+              reversed: r.isOdd,
+              // where the next row starts (its first tile's outer edge)
+              nextEntryX: r + 1 < rows.length
+                  ? (r.isOdd
+                  ? lefts[r + 1] // next runs left -> right
+                  : lefts[r + 1] + widths[r + 1]) // next runs right -> left
+                  : null,
             ),
         ],
       ),
@@ -55,54 +98,87 @@ class PipeLineLayout extends StatelessWidget {
   }
 }
 
-class _RowWithElbow extends StatelessWidget {
-  final List<LineNode> nodes;
+class _SnakeRow extends StatelessWidget {
+  final List<LineNode> nodes; // in flow order (upstream first)
   final Animation<double> clock;
-  final bool isLast;
+  final double left, usedW;
+  final bool reversed; // right -> left
+  final double? nextEntryX; // null = last row
 
-  const _RowWithElbow({
+  const _SnakeRow({
     required this.nodes,
     required this.clock,
-    required this.isLast,
+    required this.left,
+    required this.usedW,
+    required this.reversed,
+    required this.nextEntryX,
   });
+
+  /// Same node, pipes drawn for a right-to-left row.
+  LineNode _mirror(LineNode n) => LineNode(
+    child: n.child,
+    cols: n.cols,
+    height: n.height,
+    overPipe: n.overPipe,
+    spec: n.spec.copyWith(mirrored: true),
+  );
 
   @override
   Widget build(BuildContext context) {
-    final usedW = nodes.fold<double>(0, (s, n) => s + n.cols * kTileW);
     final rowH = nodes.fold<double>(0, (m, n) => math.max(m, n.height));
-    final last = nodes.last.spec;
-    final continues = !isLast && last.flow != PipeFlow.none && last.right;
+    final last = nodes.last.spec; // most downstream tile of this row
+    final continues =
+        nextEntryX != null && last.flow != PipeFlow.none && last.right;
+
+    // tiles in screen order (left -> right)
+    final shown = reversed ? nodes.reversed.map(_mirror).toList() : nodes;
+
+    const out = 8.0;
+    final exitX = reversed ? left : left + usedW;
+    final turnX = reversed
+        ? math.min(exitX, nextEntryX ?? exitX) - out
+        : math.max(exitX, nextEntryX ?? exitX) + out;
 
     return CustomPaint(
       foregroundPainter: continues
-          ? _ElbowPainter(
-        usedW: usedW,
+          ? _TurnPainter(
+        exitX: exitX,
+        turnX: turnX,
+        entryX: nextEntryX!,
         rowH: rowH,
         portY: last.portY,
-        flow: last.flow,
+        flow: last.outFlow,
         color: last.color,
         clock: clock,
       )
           : null,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final n in nodes) PipeTile(node: n, clock: clock, rowHeight: rowH),
-        ],
+      child: Padding(
+        padding: EdgeInsets.only(left: left),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final n in shown)
+              PipeTile(node: n, clock: clock, rowHeight: rowH),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _ElbowPainter extends CustomPainter {
-  final double usedW, rowH, portY;
+/// U-turn from the end of one row into the start of the next:
+/// out along this row's port line to [turnX], down, then in to [entryX].
+class _TurnPainter extends CustomPainter {
+  final double exitX, turnX, entryX, rowH, portY;
   final PipeFlow flow;
   final Color? color;
   final Animation<double> clock;
 
-  _ElbowPainter({
-    required this.usedW,
+  _TurnPainter({
+    required this.exitX,
+    required this.turnX,
+    required this.entryX,
     required this.rowH,
     required this.portY,
     required this.flow,
@@ -113,23 +189,22 @@ class _ElbowPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (flow == PipeFlow.none) return;
-    const out = 8.0;
-    final gapY = rowH - 4;
+    final nextY = rowH + portY;
     final path = Path()
-      ..moveTo(usedW, portY)
-      ..lineTo(usedW + out, portY)
-      ..lineTo(usedW + out, gapY)
-      ..lineTo(-out, gapY)
-      ..lineTo(-out, rowH + portY)
-      ..lineTo(0, rowH + portY);
+      ..moveTo(exitX, portY)
+      ..lineTo(turnX, portY)
+      ..lineTo(turnX, nextY)
+      ..lineTo(entryX, nextY);
     PipePainter.paintPipe(canvas, path, flow, color, clock);
   }
 
   @override
-  bool shouldRepaint(_ElbowPainter o) =>
-      o.usedW != usedW ||
+  bool shouldRepaint(_TurnPainter o) =>
+      o.exitX != exitX ||
+          o.turnX != turnX ||
+          o.entryX != entryX ||
           o.rowH != rowH ||
+          o.portY != portY ||
           o.flow != flow ||
-          o.color != color ||
-          o.portY != portY;
+          o.color != color;
 }

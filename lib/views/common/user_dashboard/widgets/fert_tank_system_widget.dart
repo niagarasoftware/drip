@@ -8,6 +8,8 @@ import 'package:oro_drip_irrigation/models/customer/site_model.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../StateManagement/mqtt_payload_provider.dart';
+import '../../../../models/customer/fert_tank_fill_model.dart';
+import 'fert_tank_fill_popover.dart';
 
 /// Fertilizer tank concept (shown only when fertilizerChannel exists).
 ///
@@ -201,7 +203,8 @@ class FertTankSystemWidget extends StatelessWidget {
 
     // ---------- main sources ----------
     for (int i = 0; i < mains.length; i++) {
-      c.add(Positioned(left: 0, top: i * rowH, child: _mainRow(mains[i])));
+      c.add(Positioned(
+          left: 0, top: i * rowH, child: _mainRow(context, mains[i])));
       final sx = _mainEndX(mains[i]);
       c.add(_h(sx, _cy(i), L.collectorX - sx));
     }
@@ -407,7 +410,8 @@ class FertTankSystemWidget extends StatelessWidget {
       c.add(Positioned(
           left: 0,
           top: i * rowH,
-          child: _mainRow(mains[i], unflipContent: true, cw: mainColW)));
+          child: _mainRow(context, mains[i],
+              unflipContent: true, cw: mainColW)));
       final sx = _mainEndX(mains[i], cw: mainColW);
       c.add(_h(sx, _cy(i), collectorX - sx));
     }
@@ -655,7 +659,7 @@ class FertTankSystemWidget extends StatelessWidget {
     return lastCx + half + lineGap;
   }
 
-  Widget _mainRow(FertMainSource m,
+  Widget _mainRow(BuildContext context, FertMainSource m,
       {bool unflipContent = false, double cw = colW}) {
     Widget uf(Widget w) =>
         unflipContent ? Transform.flip(flipX: true, child: w) : w;
@@ -688,7 +692,17 @@ class FertTankSystemWidget extends StatelessWidget {
         left: left,
         top: 0,
         width: cw,
-        child: uf(_pumpChip(m.pumps[i], labelW: cw - 6)),
+        // tap the main-source pump -> "fill fert tanks" popover
+        child: uf(Builder(
+          builder: (pumpCtx) => MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _openFillPopover(pumpCtx, m, m.pumps[i]),
+              child: _pumpChip(m.pumps[i], labelW: cw - 6),
+            ),
+          ),
+        )),
       ));
       // connector stops before each icon
       final sx = prevCx + prevHalf + lineGap;
@@ -703,6 +717,41 @@ class FertTankSystemWidget extends StatelessWidget {
       height: rowH,
       child: Stack(clipBehavior: Clip.none, children: children),
     );
+  }
+
+  // ------------------------------------------------------------
+  // Fill fert tanks from the main source
+  // ------------------------------------------------------------
+
+  /// Opens the popover anchored to the tapped pump.
+  void _openFillPopover(
+      BuildContext pumpCtx, FertMainSource m, PumpModel pump) {
+    showFertTankFillPopover(
+      context: pumpCtx,
+      // built on every tap -> always the latest levels
+      source: TankFillSource.fromSystem(m, system),
+      pumpSNo: pump.sNo,
+      onStart: (request) => _sendFill(pumpCtx, request),
+    );
+  }
+
+  /// Sends the fill command to the controller.
+  ///
+  /// [request.pumpSNo]  main fert source pump that runs
+  /// [request.commands] one per selected tank, in fill order:
+  ///                    c.tankSNo, c.inletValveSNo (valve to open), c.litres
+  Future<void> _sendFill(BuildContext ctx, TankFillRequest request) async {
+    for (final c in request.commands) {
+      debugPrint('Fert tank fill -> $deviceId : $c');
+    }
+
+    final payload = request.toPayloadString();
+    // e.g. "5.004,1.004,48.001,90.0,1.005"
+
+    // TODO: publish [payload] with your existing MQTT send, under your real
+    // message key, to the topic for [deviceId]. If this throws, the popover
+    // stays open and shows "Failed to send".
+    debugPrint('Fert tank fill payload -> $deviceId : $payload');
   }
 
   Widget _pumpChip(PumpModel pump, {double labelW = colW - 6}) {

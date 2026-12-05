@@ -34,9 +34,15 @@ class ComponentSelectionMenu extends StatelessWidget {
         return StatefulBuilder(
           builder: (context, setState) {
             return AlertDialog(
-              title: const Text('Select Tank Valves'),
+              constraints: const BoxConstraints(
+                maxWidth: 200,
+              ),
+              title: const Text(
+                'Select Tank Valves',
+                style: TextStyle(fontSize: 16),
+              ),
               content: SizedBox(
-                width: double.maxFinite,
+                width: 300,
                 child: valves.isEmpty
                     ? const Text('No tank valves available')
                     : ListView(
@@ -49,7 +55,10 @@ class ComponentSelectionMenu extends StatelessWidget {
                     return CheckboxListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text(valve.name),
+                      title: Text(
+                        valve.name,
+                        style: const TextStyle(fontSize: 13),
+                      ),
                       value: selected,
                       onChanged: (checked) {
                         setState(() {
@@ -60,8 +69,7 @@ class ComponentSelectionMenu extends StatelessWidget {
                           } else {
                             selectedValves.removeWhere(
                                   (v) =>
-                              v.serialNumber ==
-                                  valve.serialNumber,
+                              v.serialNumber == valve.serialNumber,
                             );
                           }
                         });

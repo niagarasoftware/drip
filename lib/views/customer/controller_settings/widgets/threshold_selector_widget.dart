@@ -51,7 +51,7 @@ class ThresholdSelectorWidget extends StatelessWidget {
                   'is Ending',
                 ];
               } else if (type == 'Tank Valve') {
-                options = ['is'];
+                options = ['Anyone is', 'Both are'];
               } else {
                 options = ['Anyone is', 'Both are'];
               }

@@ -107,6 +107,20 @@ class PipeSpec {
   final FilterPart? filter;
   final List<PipeRun> runs;
 
+  /// Optional flow for each half of the main line (null = [flow]).
+  /// e.g. last open valve: left half flowing, right half idle.
+  final PipeFlow? leftFlow;
+  final PipeFlow? rightFlow;
+
+  /// Water in the drop moves UP into the main line (source riser).
+  final bool dropUp;
+
+  /// Tile sits in a right-to-left row of the snake layout (set by
+  /// PipeLineLayout). Simple tiles draw their pipes mirrored; tiles with a
+  /// fert loop / filter / free runs only reverse the main line, because
+  /// their widgets are not mirrored.
+  final bool mirrored;
+
   const PipeSpec({
     this.left = true,
     this.right = true,
@@ -123,6 +137,10 @@ class PipeSpec {
     this.loop,
     this.filter,
     this.runs = const [],
+    this.leftFlow,
+    this.rightFlow,
+    this.dropUp = false,
+    this.mirrored = false,
   });
 
   PipeSpec copyWith({
@@ -138,6 +156,10 @@ class PipeSpec {
     FertLoop? loop,
     FilterPart? filter,
     List<PipeRun>? runs,
+    PipeFlow? leftFlow,
+    PipeFlow? rightFlow,
+    bool? dropUp,
+    bool? mirrored,
   }) =>
       PipeSpec(
         left: left ?? this.left,
@@ -155,7 +177,17 @@ class PipeSpec {
         loop: loop ?? this.loop,
         filter: filter ?? this.filter,
         runs: runs ?? this.runs,
+        leftFlow: leftFlow ?? this.leftFlow,
+        rightFlow: rightFlow ?? this.rightFlow,
+        dropUp: dropUp ?? this.dropUp,
+        mirrored: mirrored ?? this.mirrored,
       );
+
+  /// Only plain pipe tiles can be drawn fully mirrored.
+  bool get isSimple => loop == null && filter == null && runs.isEmpty;
+
+  /// Flow leaving the right edge of the tile (used by the row elbow).
+  PipeFlow get outFlow => rightFlow ?? flow;
 }
 
 // ============================================================
@@ -183,6 +215,16 @@ class PipePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (spec.flow == PipeFlow.none) return;
+
+    // right-to-left row: flip plain tiles, so water runs right -> left
+    final flipAll = spec.mirrored && spec.isSimple;
+    // complex tiles in a right-to-left row: only the main line is reversed
+    final revMain = spec.mirrored && !spec.isSimple;
+    if (flipAll) {
+      canvas.save();
+      canvas.translate(size.width, 0);
+      canvas.scale(-1, 1);
+    }
 
     final w = size.width;
     final cx = w / 2;
@@ -303,11 +345,17 @@ class PipePainter extends CustomPainter {
 
     // ---- drop (valves / pumps / sources) ----
     if (spec.dropTo != null) {
+      // path direction = direction the water dashes move
+      final drop = spec.dropUp
+          ? (Path()
+        ..moveTo(dx, spec.dropTo!)
+        ..lineTo(dx, y))
+          : (Path()
+        ..moveTo(dx, y)
+        ..lineTo(dx, spec.dropTo!));
       paintPipe(
         canvas,
-        Path()
-          ..moveTo(dx, y)
-          ..lineTo(dx, spec.dropTo!),
+        drop,
         spec.dropFlow ?? spec.flow,
         spec.color,
         clock,
@@ -315,15 +363,26 @@ class PipePainter extends CustomPainter {
     }
 
     // ---- main line ----
+    // Each half can have its own flow (last open valve: water stops at
+    // its drop). Same flow -> one path, so the dashes run on unbroken.
+    // "left"/"right" in the spec mean upstream/downstream; in a reversed
+    // complex tile upstream is on the visual right.
+    final lf = spec.leftFlow ?? spec.flow;
+    final rf = spec.rightFlow ?? spec.flow;
+    Path seg(double a, double b) => Path()
+      ..moveTo(a, y)
+      ..lineTo(b, y);
+    final upPath = spec.left ? (revMain ? seg(w, cx) : seg(0, cx)) : null;
+    final downPath = spec.right ? (revMain ? seg(cx, 0) : seg(cx, w)) : null;
+    if (upPath != null && downPath != null && lf == rf) {
+      paintPipe(canvas, Path()..addPath(upPath, Offset.zero)..addPath(downPath, Offset.zero),
+          lf, spec.color, clock);
+    } else {
+      if (upPath != null) paintPipe(canvas, upPath, lf, spec.color, clock);
+      if (downPath != null) paintPipe(canvas, downPath, rf, spec.color, clock);
+    }
+
     final path = Path();
-    if (spec.left) {
-      path.moveTo(0, y);
-      path.lineTo(cx, y);
-    }
-    if (spec.right) {
-      path.moveTo(cx, y);
-      path.lineTo(w, y);
-    }
     if (spec.up) {
       path.moveTo(cx, y);
       path.lineTo(cx, 0);
@@ -352,6 +411,8 @@ class PipePainter extends CustomPainter {
       _fitting(canvas, Rect.fromCenter(center: Offset(loop.inX, y), width: j, height: j));
       _fitting(canvas, Rect.fromCenter(center: Offset(loop.outX, y), width: j, height: j));
     }
+
+    if (flipAll) canvas.restore();
   }
 
   /// Light metal fitting (tees, collars, joints).

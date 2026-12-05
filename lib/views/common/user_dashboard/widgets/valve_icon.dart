@@ -133,9 +133,8 @@ class _ValveIconState extends State<ValveIcon>
 /// Inline Y-pattern irrigation valve on a vertical pipe (like the picture):
 /// - big threaded end on top (from y = 28 – the pipe drop joins it directly)
 ///   and at the bottom, with a short outlet pipe; water shows while running;
-/// - body with a stepped bonnet cast into it, pointing up-left:
-///   cylinder -> cap flange -> larger cap -> knob, with red and green
-///   solenoid wires coming out of the top of the knob.
+/// - body with a stepped bonnet cast into it, pointing down-left:
+///   cylinder -> cap flange -> larger cap -> knob.
 /// Body and bonnet are tinted with the status colour (grey = default).
 class _ValvePainter extends CustomPainter {
   final Color color;
@@ -146,12 +145,11 @@ class _ValvePainter extends CustomPainter {
   static const Color _water = Color(0xFF3B82F6);
   static const Color _pipe = Color(0xFFE5E7EB);
   static const Color _pipeEdge = Color(0xFF9CA3AF);
-  static const Color _wireRed = Color(0xFFDC2626);
-  static const Color _wireGreen = Color(0xFF16A34A);
 
-  /// Bonnet direction (mirrored: up-left) and where it leaves the body.
-  static const double _bonnetAngle = -32 * math.pi / 180;
-  static const Offset _base = Offset(33, 47);
+  /// Bonnet direction (mirrored: down-left) and where it leaves the body.
+  /// Leaves a bit higher up the body so the cap clears the bottom thread.
+  static const double _bonnetAngle = 32 * math.pi / 180;
+  static const Offset _base = Offset(33, 42);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -241,12 +239,13 @@ class _ValvePainter extends CustomPainter {
     }
 
     // ---- body ----
-    final body = RRect.fromLTRBR(30.5, 36, 42.5, 57.5, const Radius.circular(4));
+    // right side 1.5 px wider than before (was 42.5)
+    final body = RRect.fromLTRBR(30.5, 36, 44, 57.5, const Radius.circular(4));
     canvas.drawRRect(body, grad(body.outerRect, color));
     canvas.drawRRect(body, outline(1));
     canvas.drawLine(
-      const Offset(40.4, 40),
-      const Offset(40.4, 53.5),
+      const Offset(41.9, 40),
+      const Offset(41.9, 53.5),
       Paint()
         ..color = dark.withValues(alpha: 0.35)
         ..strokeWidth = 1.2
@@ -254,8 +253,11 @@ class _ValvePainter extends CustomPainter {
     );
 
     // ---- big threaded ends (the top one joins the pipe drop directly) ----
-    void threaded(double top, double bottom, {required bool lipOnTop}) {
-      final r = RRect.fromLTRBR(29.2, top, 40.8, bottom, const Radius.circular(1));
+    /// Threaded end centred on the pipe (x = 35), [half] = half its width.
+    void threaded(double top, double bottom,
+        {required bool lipOnTop, double half = 5.8}) {
+      final l = 35 - half, rt = 35 + half;
+      final r = RRect.fromLTRBR(l, top, rt, bottom, const Radius.circular(1));
       canvas.drawRRect(r, grad(r.outerRect, mid));
       final thread = Paint()
         ..color = dark.withValues(alpha: 0.75)
@@ -264,14 +266,15 @@ class _ValvePainter extends CustomPainter {
         ..color = Colors.white.withValues(alpha: 0.3)
         ..strokeWidth = 0.4;
       for (double y = top + 1.2; y < bottom - 0.4; y += 1.2) {
-        canvas.drawLine(Offset(29.4, y), Offset(40.6, y), thread);
-        canvas.drawLine(Offset(29.4, y + 0.45), Offset(40.6, y + 0.45), threadLight);
+        canvas.drawLine(Offset(l + 0.2, y), Offset(rt - 0.2, y), thread);
+        canvas.drawLine(
+            Offset(l + 0.2, y + 0.45), Offset(rt - 0.2, y + 0.45), threadLight);
       }
       canvas.drawRRect(r, outline(0.8));
       final lip = RRect.fromLTRBR(
-        28.8,
+        l - 0.4,
         lipOnTop ? top : bottom - 1.6,
-        41.2,
+        rt + 0.4,
         lipOnTop ? top + 1.6 : bottom,
         const Radius.circular(0.8),
       );
@@ -279,7 +282,9 @@ class _ValvePainter extends CustomPainter {
       canvas.drawRRect(lip, outline(0.7));
     }
 
-    threaded(28, 36.5, lipOnTop: true); // inlet – pipe drop joins at y = 28
+    // inlet – narrower than the outlet, 2 px taller (was 28–36.5).
+    // Top stays at y = 28 where the pipe drop joins; it grows down into the body.
+    threaded(28, 38.5, lipOnTop: true, half: 4.5);
     threaded(55.5, 63, lipOnTop: false); // outlet
 
     // ---- bonnet (mirrored so local +x points up-left) ----
@@ -353,29 +358,6 @@ class _ValvePainter extends CustomPainter {
         ..strokeWidth = 1.3
         ..strokeCap = StrokeCap.round,
     );
-
-    // ---- red and green solenoid wires out of the top of the knob ----
-    Paint wire(Color c) => Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.1
-      ..strokeCap = StrokeCap.round
-      ..color = c;
-    canvas.drawPath(
-      Path()
-        ..moveTo(21.6, -0.9)
-        ..quadraticBezierTo(24.6, -1.4, 25.6, -4.8),
-      wire(_wireRed),
-    );
-    canvas.drawPath(
-      Path()
-        ..moveTo(21.6, 0.9)
-        ..quadraticBezierTo(25.8, 0.8, 27.4, -2.6),
-      wire(_wireGreen),
-    );
-    // little connector tips on the wire ends
-    final tip = Paint()..color = const Color(0xFFD1D5DB);
-    canvas.drawCircle(const Offset(25.7, -5.2), 0.7, tip);
-    canvas.drawCircle(const Offset(27.6, -3.0), 0.7, tip);
 
     canvas.restore(); // bonnet
     canvas.restore();

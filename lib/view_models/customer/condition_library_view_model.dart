@@ -338,14 +338,14 @@ class ConditionLibraryViewModel extends ChangeNotifier {
 
     condition.component = sortedValves
         .map((valve) => valve.name)
-        .join(' AND ');
+        .join(', ');
 
     condition.componentSNo = sortedValves
         .map((valve) => valve.serialNumber)
         .join('_');
 
     condition.parameter = 'Status';
-    condition.threshold = 'is';
+    condition.threshold = 'Anyone is';
 
     // Default status for a new valve condition.
     condition.value = 'ON';
@@ -629,9 +629,16 @@ class ConditionLibraryViewModel extends ChangeNotifier {
   // ---------------------------------------------------------
 
   int getOperatorOfTankValve(Condition condition) {
-    // Uses the existing Boolean Status operator convention.
-    // Confirm with the controller protocol before production use.
-    return 6;
+    switch (condition.threshold) {
+      case 'Anyone is':
+        return 2;
+
+      case 'Both are':
+        return 1;
+
+      default:
+        return 6;
+    }
   }
 
   // ---------------------------------------------------------
