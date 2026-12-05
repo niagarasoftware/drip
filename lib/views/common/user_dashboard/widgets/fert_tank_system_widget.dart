@@ -8,6 +8,8 @@ import 'package:oro_drip_irrigation/models/customer/site_model.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../StateManagement/mqtt_payload_provider.dart';
+import '../../../../utils/my_function.dart';
+import 'sensor_icons.dart';
 import '../../../../models/customer/fert_tank_fill_model.dart';
 import 'fert_tank_fill_popover.dart';
 
@@ -134,7 +136,7 @@ class FertTankSystemWidget extends StatelessWidget {
   static _HLayout _hLayout(FertTankSystem system, double? maxWidth) {
     final mains = system.mainSources;
     final mainW =
-    mains.map((m) => colW + m.pumps.length * (connW + colW)).toList();
+    mains.map((m) => _mainW(m, colW)).toList();
     final collectorX = (mainW.isEmpty ? 0.0 : mainW.reduce(math.max)) + 16;
     final x0 = collectorX + 24;
 
@@ -333,7 +335,7 @@ class FertTankSystemWidget extends StatelessWidget {
 
     // ---------- main section ----------
     final mainWidths = mains
-        .map((m) => mainColW + m.pumps.length * (connW + mainColW))
+        .map((m) => _mainW(m, mainColW))
         .toList();
     final maxMainW = mainWidths.isEmpty ? 0.0 : mainWidths.reduce(math.max);
     final collectorX = maxMainW + 16;
@@ -524,7 +526,7 @@ class FertTankSystemWidget extends StatelessWidget {
     final mains = system.mainSources;
 
     final mainWidths = mains
-        .map((m) => mainColW + m.pumps.length * (connW + mainColW))
+        .map((m) => _mainW(m, mainColW))
         .toList();
     final maxMainW = mainWidths.isEmpty ? 0.0 : mainWidths.reduce(math.max);
     final collectorX = maxMainW + 16;
@@ -647,15 +649,39 @@ class FertTankSystemWidget extends StatelessWidget {
   }
 
   // ------------------------------------------------------------
-  // Main source (sourceType 6) ── pump ── pump
+  // Main source (sourceType 6) ── pump ── [water meter] ── pump ...
   // ------------------------------------------------------------
+
+  /// Half width of the water meter icon, fitting to fitting (SensorIcon
+  /// draws its fittings from x 12 to 58 of its 70 px box).
+  static const double meterR = 23;
+
+  /// Icons after the source, in order: each outlet pump, followed by its
+  /// water meter when it has one.
+  ///
+  /// pump.waterMeter is already resolved from the config objects: the
+  /// pump's config entry has "waterMeter": <sNo>, and
+  /// PumpModel.fromConfigObject looks that serial number up in
+  /// configObjects (site_model.dart). Empty list = no meter.
+  static List<Object> _mainItems(FertMainSource m) => [
+    for (final p in m.pumps) ...[
+      p,
+      if (p.waterMeter.isNotEmpty) p.waterMeter.first,
+    ],
+  ];
+
+  /// Width of a main-source row (source + pumps + water meters).
+  static double _mainW(FertMainSource m, double cw) =>
+      cw + _mainItems(m).length * (connW + cw);
+
+  static double _halfOf(Object item) => item is SensorModel ? meterR : pumpR;
 
   /// x where the line leaving this main-source row should start
   /// (just after its last icon).
   double _mainEndX(FertMainSource m, {double cw = colW}) {
-    final w = cw + m.pumps.length * (connW + cw);
-    final lastCx = w - cw / 2;
-    final half = m.pumps.isEmpty ? boxHalf : pumpR;
+    final items = _mainItems(m);
+    final lastCx = _mainW(m, cw) - cw / 2;
+    final half = items.isEmpty ? boxHalf : _halfOf(items.last);
     return lastCx + half + lineGap;
   }
 
@@ -665,57 +691,121 @@ class FertTankSystemWidget extends StatelessWidget {
         unflipContent ? Transform.flip(flipX: true, child: w) : w;
 
     final src = m.source;
-    final w = cw + m.pumps.length * (connW + cw);
+    final items = _mainItems(m);
+    final w = _mainW(m, cw);
 
     final children = <Widget>[
       Positioned(
         left: 0,
         top: 0,
         width: cw,
-        child: uf(
-          _levelBox(
-            name: src.name,
-            pct: _parseLevel(
-                src.level.isNotEmpty ? src.level.first.value : null),
-            labelW: cw - 6,
-          ),
-        ),
+        child: uf(_liveLevelBox(src, labelW: cw - 6)),
       ),
     ];
 
     double prevCx = cw / 2;
     double prevHalf = boxHalf;
-    for (int i = 0; i < m.pumps.length; i++) {
+    for (int i = 0; i < items.length; i++) {
+      final item = items[i];
       final left = cw + i * (connW + cw) + connW;
       final cx = left + cw / 2;
-      children.add(Positioned(
-        left: left,
-        top: 0,
-        width: cw,
+
+      final Widget chip;
+      if (item is PumpModel) {
         // tap the main-source pump -> "fill fert tanks" popover
-        child: uf(Builder(
+        chip = Builder(
           builder: (pumpCtx) => MouseRegion(
             cursor: SystemMouseCursors.click,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _openFillPopover(pumpCtx, m, m.pumps[i]),
-              child: _pumpChip(m.pumps[i], labelW: cw - 6),
+              onTap: () => _openFillPopover(pumpCtx, m, item),
+              child: _pumpChip(item, labelW: cw - 6),
             ),
           ),
-        )),
-      ));
+        );
+      } else {
+        chip = _meterChip(item as SensorModel, labelW: cw - 6);
+      }
+      children.add(
+          Positioned(left: left, top: 0, width: cw, child: uf(chip)));
+
       // connector stops before each icon
+      final half = _halfOf(item);
       final sx = prevCx + prevHalf + lineGap;
-      final ex = cx - pumpR - lineGap;
+      final ex = cx - half - lineGap;
       children.add(_h(sx, iconCy, ex - sx));
       prevCx = cx;
-      prevHalf = pumpR;
+      prevHalf = half;
     }
 
     return SizedBox(
       width: w,
       height: rowH,
       child: Stack(clipBehavior: Clip.none, children: children),
+    );
+  }
+
+  /// Inline water meter, same live value, icon and unit as the irrigation
+  /// line's SensorWidget: value = field [1] of getSensorUpdatedValve(sNo).
+  Widget _meterChip(SensorModel meter, {double labelW = colW - 6}) {
+    return Selector<MqttPayloadProvider, String?>(
+      selector: (_, provider) =>
+          provider.getSensorUpdatedValve(meter.sNo.toString()),
+      builder: (context, status, __) {
+        final parts = status?.split(',') ?? [];
+        if (parts.length > 1) meter.value = parts[1];
+        final text = MyFunction().getUnitByParameter(
+            context, 'Water Meter', meter.value.toString()) ??
+            meter.value.toString();
+
+        return Tooltip(
+          message: meter.name,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // SensorIcon centre is y = 22; our pipe line is at iconCy = 20
+              Transform.translate(
+                offset: const Offset(0, iconCy - kSensorIconH / 2),
+                child: SensorIcon(
+                    type: 'Water Meter', value: meter.value.toString()),
+              ),
+              Transform.translate(
+                offset: const Offset(0, iconCy - kSensorIconH / 2),
+                child: Container(
+                  height: 17,
+                  constraints: const BoxConstraints(minWidth: 44, maxWidth: 66),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.yellow,
+                    borderRadius: BorderRadius.circular(2),
+                    border: Border.all(color: Colors.grey, width: 0.5),
+                  ),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: labelW,
+                child: Text(
+                  meter.name,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Colors.black54),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -746,7 +836,7 @@ class FertTankSystemWidget extends StatelessWidget {
     }
 
     final payload = request.toPayloadString();
-    // e.g. "5.004,1.004,48.001,90.0,1.005"
+    // e.g. "48.001,5.004,90.0"  (inletValve,pump,litres)
 
     // TODO: publish [payload] with your existing MQTT send, under your real
     // message key, to the topic for [deviceId]. If this throws, the popover
@@ -798,9 +888,32 @@ class FertTankSystemWidget extends StatelessWidget {
   // ------------------------------------------------------------
   // Tank with level
   // ------------------------------------------------------------
-  Widget _tankBox(FertTank t, {double cw = colW}) {
-    final raw = t.source.level.isNotEmpty ? t.source.level.first.value : null;
-    return _levelBox(name: t.name, pct: _parseLevel(raw), labelW: cw - 6);
+  Widget _tankBox(FertTank t, {double cw = colW}) =>
+      _liveLevelBox(t.source, labelW: cw - 6);
+
+  /// Source / tank with its LIVE level, read like SensorWidget does:
+  /// getSensorUpdatedValve(levelSensor.sNo) -> "sNo,feet,percent,..."
+  /// (e.g. "26.001,4.13,82,0,1"). Field [2] is the %.
+  /// The % is also stored in level.first.value, so the tank-fill popover
+  /// works with the live level too. No level sensor -> "-".
+  Widget _liveLevelBox(WaterSourceModel s, {double labelW = colW - 6}) {
+    if (s.level.isEmpty) {
+      return _levelBox(name: s.name, pct: null, labelW: labelW);
+    }
+    final sensor = s.level.first;
+    return Selector<MqttPayloadProvider, String?>(
+      selector: (_, provider) =>
+          provider.getSensorUpdatedValve(sensor.sNo.toString()),
+      builder: (_, status, __) {
+        final parts = status?.split(',') ?? [];
+        if (parts.length > 2) sensor.value = parts[2].trim();
+        return _levelBox(
+          name: s.name,
+          pct: _parseLevel(sensor.value),
+          labelW: labelW,
+        );
+      },
+    );
   }
 
   /// "38", "38.0", "38%" -> 38.0   (null if missing / not a number)
