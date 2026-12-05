@@ -13,6 +13,7 @@ import '../../../customer/widgets/my_material_button.dart';
 import '../widgets/aquaculture_line.dart';
 import '../widgets/irrigation_line_wide.dart';
 import '../widgets/valve_status_legend.dart';
+import '../../widgets/special_day_wish_banner.dart';
 
 class CustomerHomeMiddle extends StatelessWidget {
   const CustomerHomeMiddle({super.key});
@@ -68,6 +69,7 @@ class CustomerHomeMiddle extends StatelessWidget {
 
         return Column(
           children: [
+            const SpecialDayWishBanner(),
             buildValveStatusLegend(isAquaculture),
             Expanded(
               child: SingleChildScrollView(

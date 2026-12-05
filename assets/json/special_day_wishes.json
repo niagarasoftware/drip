@@ -1,0 +1,525 @@
+{
+  "version": 2,
+  "events": [
+    {
+      "id": "agriculture_wish_2026_12_04",
+      "title": "Happy Farming!",
+      "message": "Every drop, a greener tomorrow. May your fields flourish, crops thrive and harvests bring prosperity.",
+      "localizedTitles": {
+        "ta": "விவசாயம் செழிக்கட்டும்!"
+      },
+      "localizedMessages": {
+        "ta": "பயிர்கள் செழிக்கட்டும்! விவசாயம் வளம் பெறட்டும்!"
+      },
+      "startDate": "2026-12-04",
+      "endDate": "2026-12-04",
+      "priority": 10,
+      "artworkType": "farmer_sunrise",
+      "themeColor": "#16A34A",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "world_soil_day",
+      "title": "World Soil Day",
+      "message": "Healthy soil is the foundation of life and agriculture. Let us protect and enrich our fertile land for future generations.",
+      "localizedTitles": {
+        "ta": "உலக மண் தினம்"
+      },
+      "localizedMessages": {
+        "ta": "வளமான மண்ணே விவசாயத்தின் உயிர்நாடி! மண்ணின் வளத்தைப் பாதுகாத்து பசுமையை வளர்ப்போம்!"
+      },
+      "startDate": "12-05",
+      "endDate": "12-05",
+      "priority": 10,
+      "artworkType": "soil",
+      "themeColor": "#8B5A2B",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "margazhi_start",
+      "title": "Blessed Margazhi Season",
+      "message": "As morning dew kisses the paddy fields and sacred kolams adorn farmlands, may this divine month bring serenity and prosperity.",
+      "localizedTitles": {
+        "ta": "மார்கழி மாத நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "பனிபொழியும் மார்கழியில் பசி போக்கும் பயிர்கள் செழிக்கட்டும்! அனைவருக்கும் இனிய மார்கழி வாழ்த்துகள்!"
+      },
+      "startDate": "12-16",
+      "endDate": "12-16",
+      "priority": 8,
+      "artworkType": "kolam",
+      "themeColor": "#1E3A8A",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "vaikunta_ekadasi",
+      "title": "Blessed Vaikunta Ekadasi",
+      "message": "May divine blessings shower your fields with golden harvests, peace, and agricultural abundance.",
+      "localizedTitles": {
+        "ta": "வைகுண்ட ஏகாதசி நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "இறைவனின் அருளால் உழவுச் செல்வம் பெருகி குடும்பத்தில் அமைதியும் வளமும் நிலவட்டும்!"
+      },
+      "startDate": "2026-12-20",
+      "endDate": "2026-12-20",
+      "priority": 9,
+      "artworkType": "vaikunta",
+      "themeColor": "#7C3AED",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "kisan_diwas",
+      "title": "National Farmers' Day - Kisan Diwas",
+      "message": "Saluting the hero who feeds the nation! Thank you to every farmer whose hard work turns soil into gold.",
+      "localizedTitles": {
+        "ta": "தேசிய விவசாயிகள் தினம்!"
+      },
+      "localizedMessages": {
+        "ta": "நாட்டின் முதுகெலும்பாக விளங்கும் உழவர் பெருமக்களுக்கு நெஞ்சார்ந்த தேசிய விவசாயிகள் தின வாழ்த்துகள்!"
+      },
+      "startDate": "12-23",
+      "endDate": "12-23",
+      "priority": 10,
+      "artworkType": "farmer_sunrise",
+      "themeColor": "#D97706",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "arudra_darisanam",
+      "title": "Auspicious Arudra Darisanam",
+      "message": "Like the cosmic rhythm of nature, may your farmlands thrive with balanced seasons, timely rains, and rich yields.",
+      "localizedTitles": {
+        "ta": "இனிய ஆருத்ரா தரிசன வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "இயற்கையின் அருளால் ஏற்றமிகு விளைச்சலும் வாழ்வில் நன்மைகளும் பெருகட்டும்!"
+      },
+      "startDate": "2026-12-24",
+      "endDate": "2026-12-24",
+      "priority": 8,
+      "artworkType": "arudra",
+      "themeColor": "#B45309",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "christmas",
+      "title": "Merry Christmas!",
+      "message": "May the joy of Christmas bloom in your heart like a thriving farm, bringing warmth, peace, and abundance.",
+      "localizedTitles": {
+        "ta": "இனிய கிறிஸ்துமஸ் நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "விவசாய நிலங்களில் விளைச்சல் பெருகுவது போல உங்கள் வாழ்வில் மகிழ்ச்சியும் அமைதியும் பெருகட்டும்!"
+      },
+      "startDate": "12-25",
+      "endDate": "12-25",
+      "priority": 10,
+      "artworkType": "christmas",
+      "themeColor": "#15803D",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "new_years_eve",
+      "title": "Happy New Year's Eve!",
+      "message": "As we bid farewell to a bountiful year, let us sow the seeds of innovation and sustainable farming for a brighter tomorrow.",
+      "localizedTitles": {
+        "ta": "இனிய புத்தாண்டு இரவு நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "முடிவடையும் ஆண்டில் உழைத்த நிலத்திற்கு நன்றி கூறி, புதிய ஆண்டில் புதிய சாதனைகள் படைப்போம்!"
+      },
+      "startDate": "12-31",
+      "endDate": "12-31",
+      "priority": 9,
+      "artworkType": "fireworks",
+      "themeColor": "#1E1B4B",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "new_year",
+      "title": "Happy New Year!",
+      "message": "May the New Year dawn with prosperous crops, smart irrigation, and bountiful success on every acre.",
+      "localizedTitles": {
+        "ta": "இனிய ஆங்கில புத்தாண்டு வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "புதிய ஆண்டில் பசுமையான பயிர்களும், நிறைவான விளைச்சலும், நவீன தொழில்நுட்பமும் உங்கள் விவசாயத்தை உயர்த்தட்டும்!"
+      },
+      "startDate": "01-01",
+      "endDate": "01-01",
+      "priority": 10,
+      "artworkType": "seedling_sun",
+      "themeColor": "#0284C7",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "hanuman_jayanti",
+      "title": "Blessed Hanuman Jayanti",
+      "message": "May Lord Hanuman grant unwavering strength to our farming community to overcome challenges and protect our green lands.",
+      "localizedTitles": {
+        "ta": "ஹனுமன் ஜெயந்தி நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "ஹனுமானின் அருளால் விவசாயத்தில் ஏற்படும் தடைகள் நீங்கி, வீரியமிக்க விளைச்சல் கிடைக்கட்டும்!"
+      },
+      "startDate": "2027-01-07",
+      "endDate": "2027-01-07",
+      "priority": 8,
+      "artworkType": "hanuman",
+      "themeColor": "#EA580C",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "national_youth_day",
+      "title": "National Youth Day",
+      "message": "Empowering youth with agritech and smart irrigation to lead the next revolution in sustainable farming.",
+      "localizedTitles": {
+        "ta": "தேசிய இளைஞர் தினம்!"
+      },
+      "localizedMessages": {
+        "ta": "நவீன விவசாய தொழில்நுட்பத்தின் மூலம் பசுமை புரட்சி படைக்க இளைஞர்கள் முன்வரட்டும்!"
+      },
+      "startDate": "01-12",
+      "endDate": "01-12",
+      "priority": 8,
+      "artworkType": "youth_tech",
+      "themeColor": "#2563EB",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "bhogi",
+      "title": "Happy Bhogi Festival!",
+      "message": "Out with the old and in with the new! Clearing old crop residues and preparing fertile ground for a prosperous harvest season.",
+      "localizedTitles": {
+        "ta": "இனிய போகி பண்டிகை நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "பழையன கழிந்து புதியன புகும் போகியில், உழவும் நிலமும் புதுப்பொலிவு பெறட்டும்!"
+      },
+      "startDate": "2027-01-14",
+      "endDate": "2027-01-14",
+      "priority": 9,
+      "artworkType": "bonfire",
+      "themeColor": "#C2410C",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "thai_pongal",
+      "title": "Happy Thai Pongal!",
+      "message": "As the sweet Pongal overflows, may abundance, sweet golden harvests, and joy fill your home and farmland.",
+      "localizedTitles": {
+        "ta": "இனிய தைப்பொங்கல் நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "பொங்கலோ பொங்கல்! உழவும் உழைப்பும் செழித்து பொங்கும் தைப்பொங்கல் நல்வாழ்த்துகள்!"
+      },
+      "startDate": "2027-01-15",
+      "endDate": "2027-01-15",
+      "priority": 10,
+      "artworkType": "pongal_pot",
+      "themeColor": "#D97706",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "mattu_pongal",
+      "title": "Happy Mattu Pongal!",
+      "message": "Honoring our beloved cattle, the true partners in farming who till our lands and sustain agricultural tradition.",
+      "localizedTitles": {
+        "ta": "இனிய மாட்டுப் பொங்கல் நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "உழவுக்கு உறுதுணையாக விளங்கும் கால்நடைகளுக்கு நன்றி கூறும் மாட்டுப் பொங்கல் வாழ்த்துகள்!"
+      },
+      "startDate": "2027-01-16",
+      "endDate": "2027-01-16",
+      "priority": 10,
+      "artworkType": "mattu_pongal",
+      "themeColor": "#15803D",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "thiruvalluvar_day",
+      "title": "Thiruvalluvar Day",
+      "message": "Celebrating the great sage Thiruvalluvar, who praised farming as the noble foundation that sustains all life on earth.",
+      "localizedTitles": {
+        "ta": "திருவள்ளுவர் தின நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "\"சுழன்றும்ஏர்ப் பின்னது உலகம்\" - உழவின் பெருமையை உலகிற்கு உணர்த்திய அய்யன் திருவள்ளுவர் தின வாழ்த்துகள்!"
+      },
+      "startDate": "2027-01-16",
+      "endDate": "2027-01-16",
+      "priority": 9,
+      "artworkType": "thiruvalluvar",
+      "themeColor": "#9333EA",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "kaanum_pongal",
+      "title": "Happy Kaanum Pongal!",
+      "message": "A time for joy and togetherness! Celebrating community unity amidst lush, green agricultural landscapes.",
+      "localizedTitles": {
+        "ta": "இனிய காணும் பொங்கல் நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "சுற்றமும் நட்பும் சூழ பசுமையான இயற்கை நிலங்களில் மகிழ்ந்திருக்கும் காணும் பொங்கல் வாழ்த்துகள்!"
+      },
+      "startDate": "2027-01-17",
+      "endDate": "2027-01-17",
+      "priority": 9,
+      "artworkType": "kaanum_pongal",
+      "themeColor": "#059669",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "uzhavar_thirunal",
+      "title": "Uzhavar Thirunal - Farmers' Festival",
+      "message": "Dedicated to the noble hands that plough the earth. May your sweat and dedication bring infinite agricultural wealth.",
+      "localizedTitles": {
+        "ta": "இனிய உழவர் திருநாள் நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "மண்ணை நம்பி உழைக்கும் உழவர் பெருமக்களின் உழைப்பைப் போற்றும் உழவர் திருநாள் வாழ்த்துகள்!"
+      },
+      "startDate": "2027-01-17",
+      "endDate": "2027-01-17",
+      "priority": 10,
+      "artworkType": "uzhavar",
+      "themeColor": "#0D9488",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "thaipusam",
+      "title": "Blessed Thaipusam!",
+      "message": "May Lord Murugan's divine Vel ward off crop diseases and bless your farms with lush green prosperity.",
+      "localizedTitles": {
+        "ta": "இனிய தைப்பூச நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "முருகப்பெருமானின் அருள்வேல் பயிர்களைக் காத்து விவசாயத்தில் பெரு விளைச்சலைத் தரட்டும்!"
+      },
+      "startDate": "2027-01-22",
+      "endDate": "2027-01-22",
+      "priority": 9,
+      "artworkType": "thaipusam",
+      "themeColor": "#EAB308",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "republic_day",
+      "title": "Happy Republic Day!",
+      "message": "Jai Jawan, Jai Kisan! Proudly honoring our nation's farmers who ensure food security for a prosperous India.",
+      "localizedTitles": {
+        "ta": "இனிய குடியரசு தின வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "ஜெய் ஜவான், ஜெய் கிசான்! தாய்நாட்டின் உணவுப் பாதுகாப்பை உறுதி செய்யும் உழவர்களுக்கு குடியரசு தின வாழ்த்துகள்!"
+      },
+      "startDate": "01-26",
+      "endDate": "01-26",
+      "priority": 10,
+      "artworkType": "republic_flag",
+      "themeColor": "#166534",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "world_wetlands_day",
+      "title": "World Wetlands Day",
+      "message": "Wetlands nourish our ecosystems and groundwater. Protecting water sources for sustainable farming and smart irrigation.",
+      "localizedTitles": {
+        "ta": "உலக ஈரநில நாள்!"
+      },
+      "localizedMessages": {
+        "ta": "ஈரநிலங்களைப் பாதுகாப்போம்! நிலத்தடி நீரை உயர்த்தி நிலையான விவசாயத்தைச் சாத்தியமாக்குவோம்!"
+      },
+      "startDate": "02-02",
+      "endDate": "02-02",
+      "priority": 8,
+      "artworkType": "wetlands",
+      "themeColor": "#0369A1",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "thai_amavasai",
+      "title": "Auspicious Thai Amavasai",
+      "message": "Remembering our ancestors who handed down fertile lands and farming wisdom. May their blessings guide our fields.",
+      "localizedTitles": {
+        "ta": "தை அமாவாசை — முன்னோர்களை நினைவுகூர்வோம்."
+      },
+      "localizedMessages": {
+        "ta": "விவசாய நிலங்களையும் வேளாண் அறிவையும் நமக்களித்த முன்னோர்களின் நினைவை வணங்கி போற்றுவோம்!"
+      },
+      "startDate": "2027-02-06",
+      "endDate": "2027-02-06",
+      "priority": 8,
+      "artworkType": "thai_amavasai",
+      "themeColor": "#475569",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "ratha_saptami",
+      "title": "Blessed Ratha Saptami",
+      "message": "Surya Bhagavan's golden rays nourish our crops with energy, photosynthesis, and life. Happy Sun Worship Day!",
+      "localizedTitles": {
+        "ta": "ரத சப்தமி நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "சூரியதேவனின் பொற்கிரணங்கள் பயிர்களுக்கு உயிர் தந்து உழவுச்செல்வத்தைப் பெருக்கட்டும்!"
+      },
+      "startDate": "2027-02-13",
+      "endDate": "2027-02-13",
+      "priority": 8,
+      "artworkType": "ratha_saptami",
+      "themeColor": "#CA8A04",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "valentines_day",
+      "title": "Happy Valentine's Day!",
+      "message": "Love grows when we nurture it, just like our crops. May your life flourish with love, happiness and prosperity.",
+      "localizedTitles": {
+        "ta": "இனிய காதலர் தின நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "பயிர்களைப் போல அன்பையும் வளர்ப்போம்! வாழ்வில் மகிழ்ச்சியும் வளமும் பெருகட்டும்!"
+      },
+      "startDate": "02-14",
+      "endDate": "02-14",
+      "priority": 10,
+      "artworkType": "hearts",
+      "themeColor": "#BE123C",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "masi_magam",
+      "title": "Auspicious Masi Magam",
+      "message": "Sacred water sources bring purity and life to farmland. Wishing you a season of pure water and golden harvest.",
+      "localizedTitles": {
+        "ta": "மாசி மகம் நல்வாழ்த்துகள்!"
+      },
+      "localizedMessages": {
+        "ta": "புனித நீர்நிலைகளும் வற்றாத நீர்வளமும் உழவுத்தொழிலைச் செழிக்கச் செய்யட்டும்!"
+      },
+      "startDate": "2027-02-20",
+      "endDate": "2027-02-20",
+      "priority": 8,
+      "artworkType": "masi_magam",
+      "themeColor": "#0891B2",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "national_science_day",
+      "title": "National Science Day",
+      "message": "Integrating smart sensors, precision irrigation, and agricultural science for sustainable, maximum crop yields.",
+      "localizedTitles": {
+        "ta": "தேசிய அறிவியல் தினம்!"
+      },
+      "localizedMessages": {
+        "ta": "நவீன பாசன தொழில்நுட்பமும் வேளாண் அறிவியலும் இணைந்து உழவர்களின் உற்பத்தியைப் பெருக்கட்டும்!"
+      },
+      "startDate": "02-28",
+      "endDate": "02-28",
+      "priority": 9,
+      "artworkType": "science_farming",
+      "themeColor": "#4F46E5",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    },
+    {
+      "id": "world_wildlife_day",
+      "title": "World Wildlife Day",
+      "message": "Pollinators, birds, and natural ecosystems are every farmer's best friends. Protecting biodiversity for healthy farms.",
+      "localizedTitles": {
+        "ta": "உலக வனவிலங்கு தினம்!"
+      },
+      "localizedMessages": {
+        "ta": "தேனீக்கள், பறவைகள் மற்றும் இயற்கை சூழலியல் விவசாயத்தின் உயிர் நண்பர்கள்! பல்லுயிர்ப் பெருக்கத்தைப் பாதுகாப்போம்!"
+      },
+      "startDate": "03-03",
+      "endDate": "03-03",
+      "priority": 8,
+      "artworkType": "wildlife_ecosystem",
+      "themeColor": "#15803D",
+      "splashVisible": true,
+      "dashboardVisible": true,
+      "targetFlavors": null,
+      "targetRoles": null
+    }
+  ]
+}

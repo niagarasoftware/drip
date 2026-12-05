@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:oro_drip_irrigation/modules/PumpController/state_management/pump_controller_provider.dart';
 import 'package:oro_drip_irrigation/modules/bluetooth_low_energy/state_management/ble_service.dart';
 import 'package:oro_drip_irrigation/providers/button_loading_provider.dart';
+import 'package:oro_drip_irrigation/providers/special_day_wish_provider.dart';
 import 'package:oro_drip_irrigation/providers/user_provider.dart';
 import 'package:oro_drip_irrigation/repository/repository.dart';
 import 'package:oro_drip_irrigation/services/bluetooth/bluetooth_ble_service.dart';
@@ -42,7 +43,7 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp();
   if (kDebugMode) {
-    print("Handling a background message: ${message.messageId}");
+    debugPrint("Handling a background message: ${message.messageId}");
   }
 }
 
@@ -50,7 +51,6 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 Future<void> requestAppPermissions() async {
   debugPrint("Requesting permissions...");
 
-  // Notifications (iOS + Android 13+)
   final notifStatus = await Permission.notification.request();
   debugPrint("Notification permission: $notifStatus");
 
@@ -58,12 +58,11 @@ Future<void> requestAppPermissions() async {
     final statuses = await [
       Permission.bluetoothScan,
       Permission.bluetoothConnect,
-      Permission.locationWhenInUse, // better than generic .location
+      Permission.locationWhenInUse,
     ].request();
 
     debugPrint("BLE + Location permissions: $statuses");
 
-    // Handle permanently denied
     if (notifStatus.isPermanentlyDenied ||
         statuses.values.any((s) => s.isPermanentlyDenied)) {
       await openAppSettings();
@@ -71,88 +70,31 @@ Future<void> requestAppPermissions() async {
   }
 }
 
+Future<void> main() async {
+  runZonedGuarded(() async {
+    // CRITICAL: Initialize binding inside the same Zone as runApp to prevent Zone Mismatch
+    WidgetsFlutterBinding.ensureInitialized();
 
-FutureOr<void> main() async {
-  // CRITICAL: Initialize binding FIRST, before any other setup
-  WidgetsFlutterBinding.ensureInitialized();
+    FlutterError.onError = (FlutterErrorDetails details) {
+      debugPrint('Flutter Error: ${details.exception}');
+      debugPrint('Stack trace: ${details.stack}');
+    };
 
-  FlutterError.onError = (FlutterErrorDetails details) {
-    print('Flutter Error: ${details.exception}');
-    print('Stack trace: ${details.stack}');
-    // Log to file or service
-  };
-
-  // Now wrap everything in the same zone
-  await runZonedGuarded(() async {
-    // All initialization code goes HERE, inside the zone
     tz.initializeTimeZones();
-
     await NetworkUtils.initialize();
-    // await dotenv.load(fileName: ".env.apikey");
 
-    // Request runtime permissions before providers start
-    if (!kIsWeb && Platform.isAndroid) {
-      await requestAppPermissions();
-    }
-
-    // Firebase init
     if (!kIsWeb) {
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
       );
-
-      // Firebase Messaging
-      FirebaseMessaging messaging = FirebaseMessaging.instance;
-      await messaging.requestPermission(
-        alert: true,
-        badge: true,
-        sound: true,
-      );
-
-      const initializationSettingsIOS = DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
-        requestSoundPermission: true,
-      );
-
-      // Local notifications
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const initSettings = InitializationSettings(
-        android: androidInit,
-        iOS: initializationSettingsIOS,
-      );
-
-      await flutterLocalNotificationsPlugin.initialize(initSettings);
-      await flutterLocalNotificationsPlugin.initialize(
-        initSettings,
-        onDidReceiveNotificationResponse: (details) {
-          debugPrint("Notification tapped: ${details.payload}");
-        },
-      );
-
-      // Background messaging
-      FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-
-      // Foreground
-      FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-        if (message.notification != null) {
-          NotificationService().showNotification(
-            title: message.notification!.title,
-            body: message.notification!.body,
-          );
-        }
-      });
-
-      FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        debugPrint("Message clicked: ${message.messageId}");
-      });
     }
 
-    // Run the app
+    // Run the app immediately so the first frame renders without blocking for permission dialogs
     runApp(
       MultiProvider(
         providers: [
           ChangeNotifierProvider(create: (_) => UserProvider()),
+          ChangeNotifierProvider(create: (_) => SpecialDayWishProvider()),
           ChangeNotifierProvider(create: (_) => CustomerProvider()),
           ChangeNotifierProvider(create: (_) => CustomerSearchViewModel()),
           ChangeNotifierProvider(create: (_) => ConfigMakerProvider()),
@@ -188,8 +130,64 @@ FutureOr<void> main() async {
         child: const MyApp(),
       ),
     );
+
+    // Non-critical background permissions & messaging setup AFTER runApp
+    if (!kIsWeb) {
+      _initNonCriticalServices();
+    }
   }, (error, stack) {
-    print('Zone Error: $error');
-    print('Stack: $stack');
+    debugPrint('Zone Error: $error');
+    debugPrint('Stack: $stack');
   });
+}
+
+Future<void> _initNonCriticalServices() async {
+  try {
+    if (Platform.isAndroid) {
+      await requestAppPermissions();
+    }
+
+    FirebaseMessaging messaging = FirebaseMessaging.instance;
+    await messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    const initializationSettingsIOS = DarwinInitializationSettings(
+      requestAlertPermission: true,
+      requestBadgePermission: true,
+      requestSoundPermission: true,
+    );
+
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const initSettings = InitializationSettings(
+      android: androidInit,
+      iOS: initializationSettingsIOS,
+    );
+
+    await flutterLocalNotificationsPlugin.initialize(
+      initSettings,
+      onDidReceiveNotificationResponse: (details) {
+        debugPrint("Notification tapped: ${details.payload}");
+      },
+    );
+
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
+
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      if (message.notification != null) {
+        NotificationService().showNotification(
+          title: message.notification!.title,
+          body: message.notification!.body,
+        );
+      }
+    });
+
+    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
+      debugPrint("Message clicked: ${message.messageId}");
+    });
+  } catch (e) {
+    debugPrint("Background services init error: $e");
+  }
 }

@@ -5,7 +5,24 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="f2f9418e-6c3f-4208-958b-3bdf91e8d388" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/drip.iml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/drip.iml" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/app/app.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/app/app.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/main.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/main.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/services/http_service.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/services/http_service.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/utils/shared_preferences_helper.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/utils/shared_preferences_helper.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/view_models/login_view_model.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/view_models/login_view_model.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/middle/admin_dashboard_middle.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/middle/admin_dashboard_middle.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/middle/customer_home_middle.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/middle/customer_home_middle.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/middle/dealer_dashboard_middle.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/middle/dealer_dashboard_middle.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/narrow/admin_dashboard_narrow.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/narrow/admin_dashboard_narrow.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/narrow/customer_home_narrow.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/narrow/customer_home_narrow.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/narrow/dealer_dashboard_narrow.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/narrow/dealer_dashboard_narrow.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/wide/admin_dashboard_wide.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/wide/admin_dashboard_wide.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/wide/customer_home_wide.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/wide/customer_home_wide.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/common/user_dashboard/wide/dealer_dashboard_wide.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/common/user_dashboard/wide/dealer_dashboard_wide.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/lib/views/splash_screen.dart" beforeDir="false" afterPath="$PROJECT_DIR$/lib/views/splash_screen.dart" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pubspec.lock" beforeDir="false" afterPath="$PROJECT_DIR$/pubspec.lock" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />

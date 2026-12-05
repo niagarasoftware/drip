@@ -92,4 +92,36 @@ class PreferenceHelper {
     return prefs.getString(_passwordKey);
   }
 
+  // Special Day Wishes Storage
+  static Future<void> saveSpecialDayDismissal(int userId, String flavor, String eventId, String dateStr) async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    final key = 'special_day_dismissed_${userId}_${flavor}_${eventId}_$dateStr';
+    await prefs.setBool(key, true);
+  }
+
+  static Future<bool> isSpecialDayDismissed(int userId, String flavor, String eventId, String dateStr) async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    final key = 'special_day_dismissed_${userId}_${flavor}_${eventId}_$dateStr';
+    return prefs.getBool(key) ?? false;
+  }
+
+  static Future<void> saveSpecialDayCache(String jsonStr) async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString('special_day_wishes_cached_json', jsonStr);
+  }
+
+  static Future<String?> getSpecialDayCache() async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    return prefs.getString('special_day_wishes_cached_json');
+  }
+
+  static Future<void> saveSpecialDayLastSync(int timestamp) async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('special_day_wishes_last_sync', timestamp);
+  }
+
+  static Future<int?> getSpecialDayLastSync() async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    return prefs.getInt('special_day_wishes_last_sync');
+  }
 }

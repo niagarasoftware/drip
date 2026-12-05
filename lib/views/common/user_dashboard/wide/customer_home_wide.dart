@@ -14,6 +14,7 @@ import '../widgets/aquaculture_line.dart';
 import '../widgets/irrigation_line_wide.dart';
 import '../widgets/oms_line.dart';
 import '../widgets/valve_status_legend.dart';
+import '../../widgets/special_day_wish_banner.dart';
 
 class CustomerHomeWide extends StatelessWidget {
   const CustomerHomeWide({super.key});
@@ -98,6 +99,7 @@ class CustomerHomeWide extends StatelessWidget {
 
         return Column(
           children: [
+            const SpecialDayWishBanner(),
             !isOMS ? buildValveStatusLegend(isAquaculture) : const SizedBox(),
             Expanded(
               child: SingleChildScrollView(

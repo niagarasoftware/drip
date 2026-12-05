@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../../models/admin_dealer/stock_model.dart';
+import '../../../../providers/special_day_wish_provider.dart';
 import '../../../../utils/enums.dart';
 import '../../../../view_models/product_stock_view_model.dart';
+import '../../widgets/special_day_wish_banner.dart';
 import '../widgets/analytics_view.dart';
 import '../widgets/customer_view.dart';
 import '../widgets/stock_view.dart';
@@ -13,6 +15,11 @@ class DealerDashboardMiddle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) {
+        context.read<SpecialDayWishProvider>().triggerBackgroundSync();
+      }
+    });
 
     final viewModel = context.watch<ProductStockViewModel>();
 
@@ -26,21 +33,23 @@ class DealerDashboardMiddle extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.start,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-
             Expanded(
               child: SingleChildScrollView(
-                child: Column(children: [
-                  SizedBox(
-                      width: MediaQuery.sizeOf(context).width,
-                      height: (screenWidth < 950 && screenHeight > 1000) ? 600 : 400,
-                      child: const AnalyticsView(screenType: 'Middle', userType: 2)
-                  ),
-                  SizedBox(
-                      width: MediaQuery.sizeOf(context).width,
-                      height: (viewModel.productStockList.length * 35) + 92,
-                      child: const StockView(role:  UserRole.dealer, isWide: true)
-                  ),
-                ]),
+                child: Column(
+                  children: [
+                    const SpecialDayWishBanner(),
+                    SizedBox(
+                        width: MediaQuery.sizeOf(context).width,
+                        height: (screenWidth < 950 && screenHeight > 1000) ? 600 : 400,
+                        child: const AnalyticsView(screenType: 'Middle', userType: 2)
+                    ),
+                    SizedBox(
+                        width: MediaQuery.sizeOf(context).width,
+                        height: (viewModel.productStockList.length * 35) + 92,
+                        child: const StockView(role: UserRole.dealer, isWide: true)
+                    ),
+                  ],
+                ),
               ),
             ),
             SizedBox(

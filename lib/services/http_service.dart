@@ -5,7 +5,6 @@ import '../utils/shared_preferences_helper.dart';
 import 'api_service.dart';
 import 'package:oro_drip_irrigation/utils/helpers/log_print.dart';
 
-
 class HttpService implements ApiService {
   @override
   Future<http.Response> getRequest(String endpoint, {String? type, Map<String, String>? queryParams}) async {
@@ -24,8 +23,13 @@ class HttpService implements ApiService {
 
   @override
   Future<http.Response> postRequest(String endpoint, Map<String, dynamic> bodyData) async {
+    final sanitizedData = Map<String, dynamic>.from(bodyData);
+    if (sanitizedData.containsKey('password')) sanitizedData['password'] = '***';
+    if (sanitizedData.containsKey('accessToken')) sanitizedData['accessToken'] = '***';
+    if (sanitizedData.containsKey('auth_token')) sanitizedData['auth_token'] = '***';
+    if (sanitizedData.containsKey('deviceToken')) sanitizedData['deviceToken'] = '***';
 
-    AppLog.log('bodyData : $bodyData');
+    AppLog.log('bodyData : $sanitizedData');
     AppLog.log('${AppConstants.apiUrl}$endpoint');
     final token = await PreferenceHelper.getToken();
 
@@ -39,7 +43,6 @@ class HttpService implements ApiService {
       headers: headers,
       body: jsonEncode(bodyData),
     );
-
   }
 
   @override

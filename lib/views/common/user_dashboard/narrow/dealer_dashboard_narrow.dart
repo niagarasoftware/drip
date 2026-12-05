@@ -8,12 +8,20 @@ import '../../../../view_models/product_stock_view_model.dart';
 import '../widgets/analytics_view.dart';
 import '../widgets/customer_view.dart';
 import '../widgets/stock_view.dart';
+import '../../widgets/special_day_wish_banner.dart';
+import 'package:oro_drip_irrigation/providers/special_day_wish_provider.dart';
 
 class DealerDashboardNarrow extends StatelessWidget {
   const DealerDashboardNarrow({super.key});
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) {
+        context.read<SpecialDayWishProvider>().triggerBackgroundSync();
+      }
+    });
+
     final navModel = context.watch<BottomNavViewModel>();
 
     final pages = [
@@ -30,9 +38,16 @@ class DealerDashboardNarrow extends StatelessWidget {
       const StockView(role:  UserRole.dealer, isWide: false)];
 
     return Scaffold(
-      body: IndexedStack(
-        index: navModel.index,
-        children: pages,
+      body: Column(
+        children: [
+          const SpecialDayWishBanner(),
+          Expanded(
+            child: IndexedStack(
+              index: navModel.index,
+              children: pages,
+            ),
+          ),
+        ],
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: navModel.index,

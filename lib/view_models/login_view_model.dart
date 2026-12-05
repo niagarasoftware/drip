@@ -64,7 +64,7 @@ class LoginViewModel extends ChangeNotifier {
         notifyListeners();
         return;
       } else if(!kIsWeb && (token == null || token.isEmpty)){
-        print("token in the else :: $token");
+        debugPrint("Device token not available yet.");
         isLoading = false;
         errorMessage = "Device token not generated";
         notifyListeners();
@@ -102,9 +102,8 @@ class LoginViewModel extends ChangeNotifier {
         notifyListeners();
       }
     } catch (error) {
-      print("error:${error.toString()}");
+      debugPrint("Login error occurred");
       isLoading = false;
-      debugPrint('$error');
       errorMessage = "Unexpected error occurred.";
       notifyListeners();
     }

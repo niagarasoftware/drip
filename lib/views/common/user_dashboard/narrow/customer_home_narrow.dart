@@ -22,6 +22,8 @@ import '../widgets/irrigation_line_narrow.dart';
 import '../widgets/oms_line.dart';
 import '../widgets/pump_station_mobile.dart';
 import '../widgets/valve_status_legend.dart';
+import '../../widgets/special_day_wish_banner.dart';
+import 'package:oro_drip_irrigation/providers/special_day_wish_provider.dart';
 
 class CustomerHomeNarrow extends StatelessWidget {
   const CustomerHomeNarrow({super.key});
@@ -49,6 +51,12 @@ class CustomerHomeNarrow extends StatelessWidget {
     final hasLinePP = cM.getPermissionStatus("Irrigation Line Pause/Resume Manually");
 
 
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (context.mounted) {
+        context.read<SpecialDayWishProvider>().triggerBackgroundSync();
+      }
+    });
+
     return Scaffold(
       backgroundColor: Colors.white70,
       body: RefreshIndicator(
@@ -75,6 +83,8 @@ class CustomerHomeNarrow extends StatelessWidget {
                   ) : const SizedBox();
                 },
               ),
+
+              const SpecialDayWishBanner(),
 
               buildValveStatusLegend(isAquaculture),
 
